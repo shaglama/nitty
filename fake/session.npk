@@ -1,0 +1,499 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:session;
+use "../pin/lib/nbridge.npk".*;
+use "../src/grid.npk".*;
+use "../src/parser.npk".*;
+use "../src/replies.npk".*;
+
+error:BadSeam;
+error:ReplyOverflow;
+error:OutputFailed;
+
+// Keep the application operation/event numbers in sync with wire.h.
+fixed int64:hello = 1i64;
+fixed int64:open_display = 2i64;
+fixed int64:spawn_pty = 3i64;
+fixed int64:poll = 4i64;
+fixed int64:write_pty = 5i64;
+fixed int64:resize = 6i64;
+fixed int64:present = 7i64;
+fixed int64:pause = 8i64;
+fixed int64:resume = 9i64;
+fixed int64:close_pty = 10i64;
+fixed int64:close_display = 11i64;
+
+fixed int64:key = 1i64;
+fixed int64:text_input = 2i64;
+fixed int64:paste = 3i64;
+fixed int64:child_output = 4i64;
+fixed int64:writable = 5i64;
+fixed int64:exited = 6i64;
+fixed int64:ended = 7i64;
+fixed int64:sized = 8i64;
+fixed int64:redraw = 9i64;
+fixed int64:accepted = 10i64;
+fixed int64:dropped = 11i64;
+fixed int64:request_close = 12i64;
+fixed int64:request_pause = 13i64;
+fixed int64:request_resume = 14i64;
+
+fixed int64:payload = 64i64;
+fixed int64:queue_cap = 256i64;
+fixed int64:deadline_ns = 500000000i64;
+fixed int64:poll_ns = 25000000i64;
+fixed int64:batch_cap = 8i64;
+fixed int64:event_bytes = 96i64;
+fixed int64:frame_interval_ns = 16666667i64;
+
+struct:Lifecycle = {
+    bool:display_live;
+    bool:pty_live;
+    bool:output_done;
+};
+
+func:log = NIL(string:line) {
+    int64:done = relay write(1i32 =>! fd, line.ptr, line.len);
+    if (done != line.len) { fail OutputFailed; }
+    pass NIL;
+};
+
+func:word = int64(wild int8->:ptr, int64:at) never fails {
+    pass (<-(#ptr_add<int64>(ptr, at)));
+};
+
+func:put = NIL(wild int8->:ptr, int64:at, int64:value) never fails {
+    <-(#ptr_add<int64>(ptr, at)) = value;
+    pass NIL;
+};
+
+func:octet = int64(wild int8->:ptr, int64:at) never fails {
+    pass (<-(#ptr_add<uint8>(ptr, at))) => int64;
+};
+
+func:put_octet = NIL(wild int8->:ptr, int64:at, int64:value) never fails {
+    <-(#ptr_add<uint8>(ptr, at)) = value =>! uint8;
+    pass NIL;
+};
+
+func:wire_ptr = wild int8->(Bridge->:bridge) never fails {
+    pass #ptr_add<int8>(bridge.shm.base, 288i64);
+};
+
+func:response = wild int8->(Bridge->:bridge, int64:size) never fails {
+    pass #ptr_add<int8>((raw wire_ptr(bridge)), ((size + 7i64) & (0i64 - 8i64)));
+};
+
+async func:call = NIL(Bridge->:bridge, int64:op, int64:size) {
+    Result<int32>:outcome = await dispatch(bridge, op, size, raw duration_ns(deadline_ns));
+    if (outcome.is_error) { fail outcome.err; }
+    if (outcome.value != 0i32) { fail BadSeam; }
+    pass NIL;
+};
+
+async func:request = NIL(Bridge->:bridge, int64:op, int64:a, int64:b, int64:c) {
+    wild int8->:wire = raw wire_ptr(bridge);
+    drop put(wire, 0i64, a);
+    drop put(wire, 1i64, b);
+    drop put(wire, 2i64, c);
+    Result<NIL>:outcome = await call(bridge, op, 24i64);
+    if (outcome.is_error) { fail outcome.err; }
+    pass NIL;
+};
+
+func:valid_size = bool(int64:cols, int64:rows) never fails {
+    pass (cols >= 1i64 && cols <= 16i64 && rows >= 1i64 && rows <= 8i64);
+};
+
+func:frame = int64(Grid->:g, wild int8->:wire, int64:handle) {
+    drop put(wire, 0i64, handle);
+    drop put(wire, 3i64, g.width);
+    drop put(wire, 4i64, g.height);
+    drop put(wire, 5i64, g.row);
+    drop put(wire, 6i64, g.column);
+    int64:visible = 0i64;
+    if (raw grid_mode(g, Mode.Visible)) { visible = 1i64; }
+    drop put(wire, 7i64, visible);
+    drop put(wire, 8i64, 0i64); // Block cursor for the fixture.
+    drop put(wire, 9i64, 0i64); // Bell defaults off in the Cycle 1 core.
+    int64:row = 0i64;
+    int64:at = 10i64;
+    while (row < g.height) decreases g.height - row {
+        int64:col = 0i64;
+        while (col < g.width) decreases g.width - col {
+            Cell:c = relay grid_cell(g, row, col);
+            drop put(wire, at, c.attributes =>! int64);
+            drop put(wire, at + 1i64, ((c.span => int64) << 8i64) | (c.count => int64));
+            drop put(wire, at + 2i64, c.scalars[0i64] => int64);
+            drop put(wire, at + 3i64, c.scalars[1i64] => int64);
+            drop put(wire, at + 4i64, c.scalars[2i64] => int64);
+            drop put(wire, at + 5i64, c.scalars[3i64] => int64);
+            col = col + 1i64;
+            at = at + 6i64;
+        }
+        row = row + 1i64;
+    }
+    pass at * 8i64;
+};
+
+func:log_reply = NIL(wild int8->:bytes, int64:start, int64:stop) {
+    relay log("reply ");
+    int64:at = start;
+    string:digits = "0123456789abcdef";
+    wild int8->:pair = alloc(2i64);
+    defer { dalloc(pair); }
+    while (at < stop) decreases stop - at {
+        int64:byte = raw octet(bytes, at);
+        drop put_octet(pair, 0i64, (digits.ptr[byte / 16i64]) => int64);
+        drop put_octet(pair, 1i64, (digits.ptr[byte % 16i64]) => int64);
+        relay log(string_from_bytes(#ptr_add<uint8>(pair, 0i64), 2i64));
+        at = at + 1i64;
+    }
+    relay log("\n");
+    pass NIL;
+};
+
+func:log_observed = NIL(int64:kind) {
+    string:kinds = "0123456789abcde";
+    if (kind < 0i64 || kind >= kinds.len) { fail BadSeam; }
+    relay log("seen ");
+    relay log(string_from_bytes(#ptr_add<uint8>(kinds.ptr =>! wild uint8->, kind), 1i64));
+    relay log("\n");
+    pass NIL;
+};
+
+async func:close_session = NIL(Bridge->:bridge, int64:pty, int64:display, Lifecycle->:life) {
+    Result<NIL>:pc = await request(bridge, close_pty, pty, 0i64, 0i64);
+    if (pc.is_error) { fail pc.err; }
+    if (!life.output_done) {
+        if ((raw word((raw response(bridge, 24i64)), 0i64)) != ended || (raw word((raw response(bridge, 24i64)), 1i64)) != pty ||
+            (raw word((raw response(bridge, 24i64)), 2i64)) != 3i64) { fail BadSeam; }
+        relay log_observed(ended);
+        relay log("output cancelled\n");
+    } else {
+        if ((raw word((raw response(bridge, 24i64)), 0i64)) != 0i64) { fail BadSeam; }
+    }
+    life.pty_live = false;
+    life.output_done = true;
+    Result<NIL>:dc = await request(bridge, close_display, display, 0i64, 0i64);
+    if (dc.is_error) { fail dc.err; }
+    life.display_live = false;
+    relay log("session closed\n");
+    pass NIL;
+};
+
+func:wait_for_frame = NIL(int64:due) {
+    // Linux x86-64 clock_nanosleep with CLOCK_MONOTONIC and TIMER_ABSTIME.
+    if ((mono_now()) < due) {
+        wild int8->:target = alloc(16i64);
+        defer { dalloc(target); }
+        drop put(target, 0i64, due / 1000000000i64);
+        drop put(target, 1i64, due % 1000000000i64);
+        int64:ignored = relay sys(230i64, 1i64, 1i64, target, 0i64, 0i64);
+    }
+    pass NIL;
+};
+
+async func:run = NIL(Bridge->:bridge, Lifecycle->:life) {
+    Result<NIL>:negotiated = await request(bridge, hello, 1i64, 0i64, 0i64);
+    if (negotiated.is_error) { fail negotiated.err; }
+    if ((raw word((raw response(bridge, 24i64)), 2i64)) != 1i64) {
+        relay log("session refused\n");
+        pass NIL;
+    }
+    Result<NIL>:opened = await request(bridge, open_display, 0i64, 8i64, 2i64);
+    if (opened.is_error) { fail opened.err; }
+    int64:display = raw word((raw response(bridge, 24i64)), 1i64);
+    int64:cols = raw word((raw response(bridge, 24i64)), 2i64);
+    int64:rows = raw word((raw response(bridge, 24i64)), 3i64);
+    if (display <= 0i64 || !(raw valid_size(cols, rows))) { fail BadSeam; }
+    life.display_live = true;
+    Result<NIL>:spawned = await request(bridge, spawn_pty, 0i64, cols, rows);
+    if (spawned.is_error) { fail spawned.err; }
+    int64:pty = raw word((raw response(bridge, 24i64)), 1i64);
+    if (pty <= 0i64) { fail BadSeam; }
+
+    life.pty_live = true;
+    Grid:primary = relay grid_new_capped(cols, rows, 16i64, 16384i64);
+    Grid:alternate = raw grid_new_alternate(@primary);
+    Parser:parser = raw parser_new();
+    ReplyQueue:replies = relay reply_queue_new(128i64);
+    wild int8->:queue = alloc(queue_cap);
+    defer { dalloc(queue); }
+    int64:count = 0i64;
+    bool:blocked = false;
+    bool:child_done = false;
+    bool:writes_finished = false;
+    wild int8->:snapshot = alloc(batch_cap * event_bytes);
+    defer { dalloc(snapshot); }
+    bool:display_pending = false;
+    int64:frame_due = 0i64;
+
+    while (true) unbounded {
+        int64:poll_started = mono_now();
+        Result<NIL>:polled = await request(bridge, poll, poll_ns, 0i64, 0i64);
+        if (polled.is_error) {
+            if (polled.err == EDriverDeadline && (mono_now()) - poll_started < deadline_ns) {
+                fail BadSeam;
+            }
+            fail polled.err;
+        }
+        wild int8->:batch = raw response(bridge, 24i64);
+        int64:events = raw word(batch, 0i64);
+        if (events < 0i64 || events > batch_cap) { fail BadSeam; }
+        if (events == 0i64) { relay log_observed(0i64); }
+        wild int8->:saved = mcpy(snapshot, #ptr_add<int8>(batch, 8i64), events * event_bytes);
+        bool:dirty = false;
+        int64:index = 0i64;
+        while (index < events) decreases events - index {
+            wild int8->:event = #ptr_add<int8>(snapshot, index * event_bytes);
+            index = index + 1i64;
+            int64:kind = raw word(event, 0i64);
+            int64:handle = raw word(event, 1i64);
+            int64:a = raw word(event, 2i64);
+            int64:b = raw word(event, 3i64);
+            relay log_observed(kind);
+            if (kind >= writable && kind <= ended || kind == child_output) {
+                if (handle != pty) { fail BadSeam; }
+            } else {
+                if (kind != 0i64 && handle != display) { fail BadSeam; }
+            }
+            if (kind == key) {
+                // Fixture keys are abstract Enter and Control+C.
+                if (count == queue_cap) { fail BadSeam; }
+                int64:byte = 0i64;
+                if (a == 1i64 && b == 0i64) { byte = 13i64; }
+                else if (a == 99i64 && b == 2i64) { byte = 3i64; }
+                else { fail BadSeam; }
+                drop put_octet(queue, count, byte);
+                count = count + 1i64;
+            }
+            if (kind == text_input || kind == paste || kind == child_output) {
+                if (a <= 0i64 || a > payload) { fail BadSeam; }
+                if (kind == child_output) {
+                    if (life.output_done) { fail BadSeam; }
+                    string:bytes = string_from_bytes(#ptr_add<uint8>(event, 32i64), a);
+                    drop feed(@parser, @primary, @alternate, @replies, bytes);
+                    int64:start = count;
+                    int64:available = replies.count;
+                    if (available > queue_cap - count || replies.dropped != 0u64) { fail ReplyOverflow; }
+                    while (available > 0i64) decreases available {
+                        int64:byte = raw reply_read(@replies);
+                        drop put_octet(queue, count, byte);
+                        count = count + 1i64;
+                        available = available - 1i64;
+                    }
+                    if (count > start) { relay log_reply(queue, start, count); }
+                    dirty = true;
+                } else {
+                    if (a > queue_cap - count) { fail BadSeam; }
+                    wild int8->:copied = mcpy(#ptr_add<int8>(queue, count), #ptr_add<int8>(event, 32i64), a);
+                    count = count + a;
+                }
+            }
+            if (kind == writable) { blocked = false; }
+            if (kind == exited) {
+                if (child_done) { fail BadSeam; }
+                child_done = true;
+                count = 0i64;
+            }
+            if (kind == ended) {
+                if (life.output_done || a < 1i64 || a > 3i64) { fail BadSeam; }
+                life.output_done = true;
+                if (a == 1i64) { relay log("output normal\n"); }
+                if (a == 2i64) { relay log("output errored\n"); }
+                if (a == 3i64) { relay log("output cancelled\n"); }
+            }
+            if (kind == request_close) {
+                Result<NIL>:closed = await close_session(bridge, pty, display, life);
+                if (closed.is_error) { fail closed.err; }
+                pass NIL;
+            }
+            if (kind == sized) {
+                if (!(raw valid_size(a, b))) { fail BadSeam; }
+                Result<NIL>:resized = await request(bridge, resize, pty, a, b);
+                if (resized.is_error) { fail resized.err; }
+                int64:outcome = raw word((raw response(bridge, 24i64)), 2i64);
+                if (outcome == 0i64) { relay log("resize applied\n"); }
+                else if (outcome == 1i64) { relay log("resize previous\n"); }
+                else { fail BadSeam; }
+                // Display geometry is authoritative even when the PTY stays at its old size.
+                relay grid_resize_pair(@primary, @alternate, a, b);
+                dirty = true;
+            }
+            if (kind == request_pause || kind == request_resume) {
+                int64:op = pause;
+                if (kind == request_resume) { op = resume; }
+                Result<NIL>:flow = await request(bridge, op, pty, 0i64, 0i64);
+                if (flow.is_error) { fail flow.err; }
+            }
+            if (kind == accepted || kind == dropped) {
+                if (!display_pending || a != present ||
+                    (kind == accepted && b != 0i64) ||
+                    (kind == dropped && b <= 0i64)) { fail BadSeam; }
+                display_pending = false;
+            }
+            if (kind == redraw) { dirty = true; }
+
+            wild int8->:wire = raw wire_ptr(bridge);
+            if (!blocked && !child_done && !writes_finished && count > 0i64) {
+                int64:offer = count;
+                if (offer > payload) { offer = payload; }
+                drop put(wire, 0i64, pty);
+                drop put(wire, 1i64, offer);
+                wild int8->:copied = mcpy(#ptr_add<int8>(wire, 24i64), queue, offer);
+                Result<NIL>:written = await call(bridge, write_pty, 24i64 + offer);
+                if (written.is_error) { fail written.err; }
+                int64:n = raw word((raw response(bridge, 24i64 + offer)), 2i64);
+                int64:reason = raw word((raw response(bridge, 24i64 + offer)), 3i64);
+                if (n < 0i64 || n > offer || reason < 0i64 || reason > 1i64) { fail BadSeam; }
+                if (reason == 1i64) {
+                    if (n != 0i64) { fail BadSeam; }
+                    relay log("write NoChild\n");
+                    writes_finished = true;
+                    count = 0i64;
+                }
+                int64:at = n;
+                while (at < count) decreases count - at {
+                    drop put_octet(queue, at - n, (raw octet(queue, at)));
+                    at = at + 1i64;
+                }
+                count = count - n;
+                blocked = n < offer;
+            }
+        }
+        if (child_done && life.output_done && !dirty && !display_pending) {
+            Result<NIL>:closed = await close_session(bridge, pty, display, life);
+            if (closed.is_error) { fail closed.err; }
+            pass NIL;
+        }
+        wild int8->:wire = raw wire_ptr(bridge);
+        if (dirty) {
+            if (display_pending) { fail BadSeam; }
+            relay wait_for_frame(frame_due);
+            int64:size = 0i64;
+            if (parser.alternate_active) { size = relay frame(@alternate, wire, display); }
+            else { size = relay frame(@primary, wire, display); }
+            Result<NIL>:sent = await call(bridge, present, size);
+            if (sent.is_error) { fail sent.err; }
+            display_pending = true;
+            frame_due = (mono_now()) + frame_interval_ns;
+        }
+    }
+    pass NIL;
+};
+
+async func:check_poison = NIL(Bridge->:bridge) {
+    Result<int32>:after = await dispatch(bridge, poll, 24i64, raw duration_ns(deadline_ns));
+    if (!after.is_error) { fail BadSeam; }
+    if (after.is_error) {
+        if (after.err != EBridgePoisoned) { fail after.err; }
+    }
+    relay log("bridge poisoned\n");
+    pass NIL;
+};
+
+func:check_kill = NIL(Bridge->:bridge) {
+    // Linux x86-64 waitid siginfo: si_code at byte 8, si_status at byte 24.
+    wild int8->:info = calloc(1i64, 128i64);
+    defer { dalloc(info); }
+    int64:pfd = (bridge.pidfd.value) => int64;
+    Result<int64>:status = sys(raw SYS_WAITID(), raw P_PIDFD(), pfd, info,
+                             (raw WEXITED()) | (raw WNOWAIT()), 0i64);
+    if (status.is_error) { fail BadSeam; }
+    if ((<-(#ptr_add<int32>(info, 2i64))) != 2i32 ||
+        (<-(#ptr_add<int32>(info, 6i64))) != 9i32) { fail BadSeam; }
+    relay log("bridge SIGKILL\n");
+    pass NIL;
+};
+
+async func:exercise = NIL(string:driver) {
+    Path:path = relay path_parse(driver);
+    // FNV of the application seam descriptor, via npkdrv_iface_hash in driver.c.
+    Result<Bridge>:started = await spawn_driver(path, 16384i64, 1i64, -6012223697057461779i64, raw duration_ns(deadline_ns));
+    Bridge:bridge = move(started) ?! BadSeam;
+    defer { drop bridge_reap(@bridge); }
+    Lifecycle:life = Lifecycle{ display_live: false, pty_live: false, output_done: false };
+    Result<NIL>:ran = await run(@bridge, @life);
+    if (ran.is_error) {
+        if (ran.err == EDriverFault || ran.err == EDriverDeadline) {
+            Result<NIL>:poison = await check_poison(@bridge);
+            if (poison.is_error) { fail poison.err; }
+            if (!life.display_live) { fail ran.err; }
+            relay log("display lost\n");
+            if (life.pty_live && !life.output_done) { relay log("output cancelled\n"); }
+            if (ran.err == EDriverDeadline) {
+                relay check_kill(@bridge);
+                relay log("session deadline\n");
+            } else {
+                relay log("session lost\n");
+            }
+        } else {
+            fail ran.err;
+        }
+    }
+    Result<string>:tail = bridge_stderr_tail(@bridge);
+    if (!tail.is_error) { relay log(tail.value); }
+    Result<NIL>:closed = await bridge_close(@bridge, raw duration_ns(deadline_ns));
+    if (closed.is_error) { fail closed.err; }
+    pass NIL;
+};
+
+async func:main = int32(cstring[]:argv) {
+    if (argv.len != 2i64) { exit 10i32; }
+    Result<NIL>:done = await exercise(string_from_bytes(argv[1i64].ptr, argv[1i64].len));
+    if (done.is_error) { exit (raw status_code(done.err)); }
+    exit 0i32;
+};
+
+func:status_code = int32(Error:e) never fails {
+    pick (e) {
+        (BadSeam) { pass 11i32; },
+        (ReplyOverflow) { pass 12i32; },
+        (OutputFailed) { pass 13i32; },
+        (EDriverDeadline) { pass 14i32; },
+        (EDriverFault) { pass 15i32; },
+        (EBridgePoisoned) { pass 16i32; },
+        (BadGeometry) { pass 17i32; },
+        (BadCellIndex) { pass 18i32; },
+        (EDriverProtocol) { pass 19i32; },
+        (*) { pass 99i32; }
+    }
+    pass 99i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadSeam) { exit 11i32; },
+        (ReplyOverflow) { exit 12i32; },
+        (OutputFailed) { exit 13i32; },
+        (EDriverDeadline) { exit 14i32; },
+        (EDriverFault) { exit 15i32; },
+        (EBridgePoisoned) { exit 16i32; },
+        (BadGeometry) { exit 17i32; },
+        (BadCellIndex) { exit 18i32; },
+        (EDriverProtocol) { exit 19i32; },
+        (EShmCreate) { exit 30i32; },
+        (EShmSeal) { exit 31i32; },
+        (EShmMap) { exit 32i32; },
+        (EDriverSpawn) { exit 33i32; },
+        (DeadlineExceeded) { exit 34i32; },
+        (Unreachable) { exit 35i32; },
+        (BadPath) { exit 36i32; },
+        (BadReplyCapacity) { exit 37i32; },
+        (ERingFull) { exit 38i32; },
+        (HeapOom) { exit 39i32; },
+        (HeapBadRequest) { exit 40i32; },
+        (WildLeak) { exit 41i32; },
+        (StackExhausted) { exit 42i32; },
+        (MachineFault) { exit 43i32; },
+        (DivByZero) { exit 44i32; },
+        (DivOverflow) { exit 45i32; },
+        (IntOverflow) { exit 46i32; },
+        (OutOfBounds) { exit 47i32; },
+        (ShiftRange) { exit 48i32; },
+        (LimitViolated) { exit 49i32; },
+        (DecreasesViolated) { exit 50i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

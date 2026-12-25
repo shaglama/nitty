@@ -1,0 +1,170 @@
+[
+  {
+    "name": "plain ASCII",
+    "basis": "ECMA-48 graphic characters",
+    "size": [5, 2, 1],
+    "input": "abc",
+    "rows": ["abc··", "·····"],
+    "history": [],
+    "cursor": [0, 3, false],
+    "replies": []
+  },
+  {
+    "name": "print at margin",
+    "basis": "xterm DECAWM",
+    "size": [3, 2, 1],
+    "input": "abc",
+    "rows": ["abc", "···"],
+    "history": [],
+    "cursor": [0, 2, true],
+    "replies": []
+  },
+  {
+    "name": "deferred wrap",
+    "basis": "xterm DECAWM",
+    "size": [3, 2, 1],
+    "input": "abcd",
+    "splits": [[3], [1, 2]],
+    "rows": ["abc", "d··"],
+    "history": [],
+    "cursor": [1, 1, false],
+    "replies": []
+  },
+  {
+    "name": "CR cancels wrap",
+    "basis": "xterm DECAWM and CR",
+    "size": [3, 2, 1],
+    "input": "abc\rZ",
+    "rows": ["Zbc", "···"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": []
+  },
+  {
+    "name": "LF scrolls and keeps its column",
+    "basis": "ECMA-48 LF and xterm normal linefeed",
+    "size": [3, 2, 2],
+    "input": "ab\r\nQ\nZ",
+    "rows": ["Q··", "·Z·"],
+    "history": ["ab·"],
+    "cursor": [1, 2, false],
+    "replies": []
+  },
+  {
+    "name": "BS at column zero",
+    "basis": "xterm without reverse-wrap",
+    "size": [4, 2, 1],
+    "input": "a\r\n\bB",
+    "rows": ["a···", "B···"],
+    "history": [],
+    "cursor": [1, 1, false],
+    "replies": []
+  },
+  {
+    "name": "TAB to the next stop",
+    "basis": "ECMA-48 HT and xterm eight-column stops",
+    "size": [12, 1, 1],
+    "input": "a\tB",
+    "rows": ["a·······B···"],
+    "history": [],
+    "cursor": [0, 9, false],
+    "replies": []
+  },
+  {
+    "name": "TAB at last stop",
+    "basis": "xterm right-margin clamp",
+    "size": [10, 1, 1],
+    "input": "\t\t\t",
+    "rows": ["··········"],
+    "history": [],
+    "cursor": [0, 9, false],
+    "replies": []
+  },
+  {
+    "name": "TAB preserves deferred wrap",
+    "basis": "xterm.js tab() ignores HT while wrap is pending",
+    "size": [3, 2, 1],
+    "input": "abc\td",
+    "rows": ["abc", "d··"],
+    "history": [],
+    "cursor": [1, 1, false],
+    "replies": []
+  },
+  {
+    "name": "CR mid-line overwrite",
+    "basis": "ECMA-48 CR",
+    "size": [5, 2, 1],
+    "input": "abc\rZ",
+    "rows": ["Zbc··", "·····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": []
+  },
+  {
+    "name": "ring rollover and eviction",
+    "basis": "Nitty row cap",
+    "size": [2, 1, 2],
+    "input": "A\r\nB\r\nC\r\nD\r\nE",
+    "rows": ["E·"],
+    "history": ["C·", "D·"],
+    "cursor": [0, 1, false],
+    "replies": []
+  },
+  {
+    "name": "zero history and bottom wrap",
+    "basis": "Nitty row cap and xterm DECAWM",
+    "size": [1, 1, 0],
+    "input": "AB",
+    "rows": ["B"],
+    "history": [],
+    "cursor": [0, 0, true],
+    "replies": []
+  },
+  {
+    "name": "unsupported sequences, rendition, invalid UTF-8 and controls",
+    "basis": "Nitty unsupported-control and xterm.js byte-decoder choices",
+    "size": [8, 1, 1],
+    "input": "\u001bZA\u001b[31mB\u001b[mC\u001b]ignored\u0007D\u001b]ignored\u001b\\E\u0080\u00ff\u0000\u007fF\u001b[",
+    "splits": [[2, 5, 19, 31], [4, 8, 18, 30, 37]],
+    "rows": ["ABCDEF··"],
+    "history": [],
+    "cursor": [0, 6, false],
+    "replies": [],
+    "styles": [[0, 1, 0, 2, 0]]
+  },
+  {
+    "name": "Long CSI SGR applies bold",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [5, 1, 1],
+    "input": "\u001b[",
+    "repeat": ["0", 50],
+    "suffix": "1mZ",
+    "rows": ["Z····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "styles": [[0, 0, 1, 0, 0]]
+  },
+  {
+    "name": "Overflowing OSC drains through BEL",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [5, 1, 1],
+    "input": "\u001b]",
+    "repeat": ["0", 1023],
+    "suffix": "tail\u0007Z",
+    "rows": ["Z····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": []
+  },
+  {
+    "name": "printable space is a one-scalar cell",
+    "basis": "Nitty inline cluster shape",
+    "size": [3, 1, 0],
+    "input": " ",
+    "rows": [" ··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": []
+  }
+]

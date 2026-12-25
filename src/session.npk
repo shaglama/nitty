@@ -1,0 +1,1529 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:session;
+use "../pin/lib/nbridge.npk".*;
+use "./grid.npk".*;
+use "./parser.npk".*;
+use "./replies.npk".*;
+use "./config.npk".*;
+
+pub error:BadSeam;
+pub error:ReplyOverflow;
+pub error:OutputFailed;
+pub error:BadSessionConfig;
+
+// Keep the application operation/event numbers in sync with wire.h.
+fixed int64:hello = 1i64;
+fixed int64:open_display = 2i64;
+fixed int64:spawn_pty = 3i64;
+fixed int64:poll = 4i64;
+fixed int64:write_pty = 5i64;
+fixed int64:resize = 6i64;
+fixed int64:present = 7i64;
+fixed int64:pause = 8i64;
+fixed int64:resume = 9i64;
+fixed int64:close_pty = 10i64;
+fixed int64:close_display = 11i64;
+
+fixed int64:key = 1i64;
+fixed int64:text_input = 2i64;
+fixed int64:paste = 3i64;
+fixed int64:child_output = 4i64;
+fixed int64:writable = 5i64;
+fixed int64:exited = 6i64;
+fixed int64:ended = 7i64;
+fixed int64:sized = 8i64;
+fixed int64:redraw = 9i64;
+fixed int64:accepted = 10i64;
+fixed int64:dropped = 11i64;
+fixed int64:request_close = 12i64;
+fixed int64:request_pause = 13i64;
+fixed int64:request_resume = 14i64;
+
+fixed int64:palette = 12i64;
+fixed int64:title = 13i64;
+fixed int64:select_pty = 15i64;
+fixed int64:request_spawn = 15i64;
+fixed int64:request_activate = 16i64;
+fixed int64:present_layout = 16i64;
+fixed int64:request_split = 17i64;
+fixed int64:window_focus = 18i64;
+fixed int64:layout_v1 = 1i64;
+fixed int64:get_config = 17i64;
+fixed int64:apply_config = 18i64;
+fixed int64:config_v1 = 2i64;
+fixed int64:focus_v1 = 4i64;
+fixed string:launcher_title = "Nitty";
+// The config response starts beyond the largest projected spawn request.
+fixed int64:config_get_size = 800i64;
+fixed int64:plain = 0i64;
+fixed int64:tabs = 1i64;
+fixed int64:split = 2i64;
+fixed int64:tab_scalars = 24i64;
+fixed int64:tab_words = 2i64 + tab_scalars / 2i64;
+
+fixed int64:payload = 64i64;
+fixed int64:queue_cap = 256i64;
+fixed int64:poll_ns = 25000000i64;
+fixed int64:batch_cap = 8i64;
+fixed int64:event_bytes = 96i64;
+fixed int64:frame_interval_ns = 16666667i64;
+fixed int64:max_cols = 16i64;
+fixed int64:max_rows = 8i64;
+
+func:log = NIL(string:line) {
+    int64:done = relay write(1i32 =>! fd, line.ptr, line.len);
+    if (done != line.len) { fail OutputFailed; }
+    pass NIL;
+};
+
+func:word = int64(wild int8->:ptr, int64:at) never fails {
+    pass (<-(#ptr_add<int64>(ptr, at)));
+};
+
+func:put = NIL(wild int8->:ptr, int64:at, int64:value) never fails {
+    <-(#ptr_add<int64>(ptr, at)) = value;
+    pass NIL;
+};
+
+func:octet = int64(wild int8->:ptr, int64:at) never fails {
+    pass (<-(#ptr_add<uint8>(ptr, at))) => int64;
+};
+
+func:put_octet = NIL(wild int8->:ptr, int64:at, int64:value) never fails {
+    <-(#ptr_add<uint8>(ptr, at)) = value =>! uint8;
+    pass NIL;
+};
+
+func:wire_ptr = wild int8->(Bridge->:bridge) never fails {
+    pass #ptr_add<int8>(bridge.shm.base, 288i64);
+};
+
+func:response = wild int8->(Bridge->:bridge, int64:size) never fails {
+    pass #ptr_add<int8>((raw wire_ptr(bridge)), ((size + 7i64) & (0i64 - 8i64)));
+};
+
+async func:call = NIL(Bridge->:bridge, int64:op, int64:size, int64:deadline_ns) {
+    Result<int32>:outcome = await dispatch(bridge, op, size, raw duration_ns(deadline_ns));
+    if (outcome.is_error) { fail outcome.err; }
+    if (outcome.value != 0i32) { fail BadSeam; }
+    pass NIL;
+};
+
+async func:request = NIL(Bridge->:bridge, int64:op, int64:a, int64:b, int64:c, int64:deadline_ns) {
+    wild int8->:wire = raw wire_ptr(bridge);
+    drop put(wire, 0i64, a);
+    drop put(wire, 1i64, b);
+    drop put(wire, 2i64, c);
+    Result<NIL>:outcome = await call(bridge, op, 24i64, deadline_ns);
+    if (outcome.is_error) { fail outcome.err; }
+    pass NIL;
+};
+
+func:valid_size = bool(int64:cols, int64:rows) never fails {
+    pass (cols >= 1i64 && cols <= max_cols && rows >= 1i64 && rows <= max_rows);
+};
+
+func:frame = int64(Grid->:g, wild int8->:wire, bool:bell) {
+    drop put(wire, 0i64, g.width);
+    drop put(wire, 1i64, g.height);
+    drop put(wire, 2i64, g.row);
+    drop put(wire, 3i64, g.column);
+    int64:visible = 0i64;
+    if (raw grid_mode(g, Mode.Visible)) { visible = 1i64; }
+    drop put(wire, 4i64, visible);
+    drop put(wire, 5i64, 0i64); // Block cursor for the fixture.
+    int64:bell_flag = 0i64;
+    if (bell) { bell_flag = 1i64; }
+    drop put(wire, 6i64, bell_flag);
+    uint64:reverse = 0u64;
+    if (raw grid_mode(g, Mode.ReverseVideo)) { reverse = 32u64; }
+    int64:row = 0i64;
+    int64:at = 7i64;
+    while (row < g.height) decreases g.height - row {
+        int64:col = 0i64;
+        while (col < g.width) decreases g.width - col {
+            Cell:c = relay grid_cell(g, row, col);
+            drop put(wire, at, (c.attributes ^ reverse) =>! int64);
+            drop put(wire, at + 1i64, ((c.span => int64) << 8i64) | (c.count => int64));
+            drop put(wire, at + 2i64, c.scalars[0i64] => int64);
+            drop put(wire, at + 3i64, c.scalars[1i64] => int64);
+            drop put(wire, at + 4i64, c.scalars[2i64] => int64);
+            drop put(wire, at + 5i64, c.scalars[3i64] => int64);
+            col = col + 1i64;
+            at = at + 6i64;
+        }
+        row = row + 1i64;
+    }
+    pass at * 8i64;
+};
+
+func:log_observed = NIL(int64:kind) {
+    string:kinds = "0123456789abcdefghi";
+    if (kind < 0i64 || kind >= kinds.len) { fail BadSeam; }
+    relay log("seen ");
+    relay log(string_from_bytes(#ptr_add<uint8>(kinds.ptr =>! wild uint8->, kind), 1i64));
+    relay log("\n");
+    pass NIL;
+};
+
+async func:check_poison = NIL(Bridge->:bridge, int64:deadline_ns) {
+    Result<int32>:after = await dispatch(bridge, poll, 24i64, raw duration_ns(deadline_ns));
+    if (!after.is_error) { fail BadSeam; }
+    if (after.is_error) {
+        if (after.err != EBridgePoisoned) { fail after.err; }
+    }
+    relay log("bridge poisoned\n");
+    pass NIL;
+};
+
+func:check_kill = NIL(Bridge->:bridge) {
+    // Linux x86-64 waitid siginfo: si_code at byte 8, si_status at byte 24.
+    wild int8->:info = calloc(1i64, 128i64);
+    defer { dalloc(info); }
+    int64:pfd = (bridge.pidfd.value) => int64;
+    Result<int64>:status = sys(raw SYS_WAITID(), raw P_PIDFD(), pfd, info,
+                             (raw WEXITED()) | (raw WNOWAIT()), 0i64);
+    if (status.is_error) { fail BadSeam; }
+    if ((<-(#ptr_add<int32>(info, 2i64))) != 2i32 ||
+        (<-(#ptr_add<int32>(info, 6i64))) != 9i32) { fail BadSeam; }
+    relay log("bridge SIGKILL\n");
+    pass NIL;
+};
+
+
+fixed int64:history_rows = 16i64;
+fixed int64:history_bytes = 16384i64;
+fixed int64:reply_cap = 128i64;
+fixed int64:bridge_bytes = 16384i64;
+fixed int64:title_slots = 1000i64;
+// Cycle 3.1 application envelopes.
+fixed int64:copy_v1 = 8i64;
+fixed int64:session_cap = 2i64;
+fixed int64:session_budget = 84i64 * 1024i64;
+fixed int64:shared_budget = 40i64 * 1024i64;
+fixed int64:storage_reserve = 8192i64;
+fixed int64:title_stack_bytes = 2i64 * 4i64 * (title_slots * 4i64 + 8i64);
+// At most ceil(queue_cap / 3) reports (including a partial one) per PTY.
+fixed int64:focus_queue_cap = session_cap * ((queue_cap + 2i64) / 3i64);
+
+enum:BellScan = { Ordinary; Escape; EscapeIntermediate; Osc; String; StringEscape; };
+
+struct:Session = {
+    Grid:primary;
+    Grid:alternate;
+    Parser:parser;
+    ReplyQueue:replies;
+    int64:handle;
+    int64:slot;
+    int64:count;
+    uint64:reply_drops;
+    bool:blocked;
+    bool:child_done;
+    bool:writes_finished;
+    bool:output_done;
+    bool:dirty;
+    BellScan:bell_scan;
+    bool:bell;
+    bool:fragmented;
+    bool:bracketed;
+    int64:tab_length;
+    uint32[24]:tab_label;
+};
+
+struct:Connection = {
+    int64:deadline;
+    int64:wait_cap;
+    int64:display;
+    int64:active;
+    int64:submission;
+    int64:submitted_owner;
+    uint32[2]:default_colors;
+    int64:frame_due;
+    int64:title_length;
+    int64:paste_owner;
+    bool:paste_open;
+    bool:layouts;
+    bool:layout_dirty;
+    bool:retrying_frame;
+    bool:focus_events;
+    bool:window_focused;
+    bool:submitted_bell;
+    bool:copy_enabled;
+    int64:layout;
+    int64:cols;
+    int64:rows;
+    int64:second_bell;
+    List<uint16>:focus_queue;
+};
+
+func:driver_lost = bool(Error:e) never fails {
+    pass (e == EDriverFault || e == EDriverDeadline || e == EDriverProtocol);
+};
+
+func:decimal = NIL(uint64:value) {
+    uint64:scale = 1000000000000000000u64 * 10u64;
+    bool:started = false;
+    string:digits = "0123456789";
+    while (scale > 0u64) decreases scale {
+        if (value / scale != 0u64 || started || scale == 1u64) {
+            int64:digit = ((value / scale) % 10u64) =>! int64;
+            relay log(string_from_bytes(#ptr_add<uint8>(digits.ptr =>! wild uint8->, digit), 1i64));
+            started = true;
+        }
+        scale = scale / 10u64;
+    }
+    pass NIL;
+};
+
+func:ending = NIL(Session->:s, int64:reason) {
+    if (s.output_done || reason < 1i64 || reason > 3i64) { fail BadSeam; }
+    s.output_done = true;
+    if (reason == 1i64) { relay log("output normal\n"); }
+    if (reason == 2i64) { relay log("output errored\n"); }
+    if (reason == 3i64) { relay log("output cancelled\n"); }
+    pass NIL;
+};
+
+func:room = NIL(Session->:s, int64:size) {
+    if (size > queue_cap - s.count) {
+        relay log("write queue exhausted\n");
+        fail ReplyOverflow;
+    }
+    pass NIL;
+};
+
+func:append = NIL(Session->:s, wild int8->:queue, string:bytes) {
+    relay room(s, bytes.len);
+    wild int8->:copied = mcpy(#ptr_add<int8>(queue, s.count), bytes.ptr, bytes.len);
+    s.count = s.count + bytes.len;
+    pass NIL;
+};
+
+func:drain = NIL(Session->:s, wild int8->:queue) {
+    // With no recipient, consume admitted replies after observing the counter.
+    // While live, the bounded queue never silently truncates a reply.
+    bool:live = !s.child_done && !s.writes_finished;
+    int64:available = s.replies.count;
+    int64:take = available;
+    if (live && take > queue_cap - s.count) { take = queue_cap - s.count; }
+    int64:left = take;
+    while (left > 0i64) decreases left {
+        int64:byte = raw reply_read(@s.replies);
+        if (live) {
+            drop put_octet(queue, s.count, byte);
+            s.count = s.count + 1i64;
+        }
+        left = left - 1i64;
+    }
+    uint64:dropped_total = s.replies.dropped;
+    if (dropped_total > s.reply_drops) {
+        relay log("reply dropped ");
+        relay decimal(dropped_total - s.reply_drops);
+        relay log("\n");
+        s.reply_drops = dropped_total;
+    }
+    if (take < available) { relay room(s, available - take); }
+    pass NIL;
+};
+
+func:clear_damage = bool(Grid->:g) {
+    bool:changed = false;
+    int64:row = 0i64;
+    while (row < g.height) decreases g.height - row {
+        Damage:d = relay grid_read_damage(g, row);
+        changed = changed || d.changed;
+        row = row + 1i64;
+    }
+    pass changed;
+};
+
+struct:Cursor = { int64:row; int64:col; bool:visible; };
+func:cursor = Cursor(Grid->:g) never fails {
+    pass Cursor{ row: g.row, col: g.column, visible: raw grid_mode(g, Mode.Visible) };
+};
+
+func:changed = bool(Grid->:g, Cursor:before) {
+    bool:damage = relay clear_damage(g);
+    pass (damage || g.row != before.row || g.column != before.col
+          || (raw grid_mode(g, Mode.Visible)) != before.visible);
+};
+
+// The settled parser has no bell event. Observe only the framing needed
+// to tell executable BEL from OSC termination and ignored string payload.
+func:scan_bell = NIL(Session->:s, string:bytes) never fails {
+    int64:at = 0i64;
+    while (at < bytes.len) decreases bytes.len - at {
+        uint8:byte = bytes.ptr[at];
+        at = at + 1i64;
+        if (s.bell_scan == BellScan.StringEscape) {
+            if (byte == 92u8) {
+                s.bell_scan = BellScan.Ordinary;
+                continue;
+            }
+            s.bell_scan = BellScan.Escape;
+        }
+        if (byte == 24u8 || byte == 26u8) { s.bell_scan = BellScan.Ordinary; }
+        else if (s.bell_scan == BellScan.Osc || s.bell_scan == BellScan.String) {
+            if (byte == 27u8) { s.bell_scan = BellScan.StringEscape; }
+            else if (byte == 7u8 && s.bell_scan == BellScan.Osc) { s.bell_scan = BellScan.Ordinary; }
+        } else if (byte == 27u8) { s.bell_scan = BellScan.Escape; }
+        else if (byte == 7u8) { s.bell = true; s.dirty = true; }
+        else if (s.bell_scan != BellScan.Ordinary && byte >= 32u8 && byte != 127u8) {
+            if (byte < 48u8 || byte > 126u8) { s.bell_scan = BellScan.EscapeIntermediate; }
+            else {
+                BellScan:next = BellScan.Ordinary;
+                if (s.bell_scan == BellScan.Escape) {
+                    pick (byte) {
+                        (93u8) { next = BellScan.Osc; },
+                        (80u8, 88u8, 94u8, 95u8) { next = BellScan.String; },
+                        (*) { }
+                    }
+                }
+                s.bell_scan = next;
+            }
+        }
+    }
+    pass NIL;
+};
+
+func:consume_output = NIL(Session->:s, wild int8->:queue, uint32[2]:colors, string:bytes) {
+    if (s.output_done) { fail BadSeam; }
+    bool:alternate = s.parser.alternate_active;
+    Cursor:before = raw cursor(@s.primary);
+    if (alternate) { before = raw cursor(@s.alternate); }
+    drop feed_with_colors(@s.parser, @s.primary, @s.alternate, @s.replies, colors, bytes);
+    drop scan_bell(s, bytes);
+    bool:damage = false;
+    if (s.parser.alternate_active) { damage = relay changed(@s.alternate, before); }
+    else { damage = relay changed(@s.primary, before); }
+    s.dirty = s.dirty || damage || alternate != s.parser.alternate_active;
+    relay drain(s, queue);
+    pass NIL;
+};
+
+func:input_mode = bool(Session->:s, Mode:mode) never fails {
+    if (s.parser.alternate_active) { pass raw grid_mode(@s.alternate, mode); }
+    pass raw grid_mode(@s.primary, mode);
+};
+
+func:add_paste = NIL(Session->:s, wild int8->:queue, string:bytes, int64:flags) {
+    bool:start = flags == 0i64 || (flags & 1i64) != 0i64;
+    bool:finish = flags == 0i64 || (flags & 2i64) != 0i64;
+    if (start == s.fragmented) { fail BadSeam; }
+    if (start) { s.bracketed = raw input_mode(s, Mode.BracketedPaste); }
+    int64:needed = bytes.len;
+    if (start && s.bracketed) { needed = needed + 6i64; }
+    if (finish && s.bracketed) { needed = needed + 6i64; }
+    relay room(s, needed);
+    if (start && s.bracketed) { relay append(s, queue, "\x1b[200~"); }
+    relay append(s, queue, bytes);
+    if (finish && s.bracketed) { relay append(s, queue, "\x1b[201~"); }
+    s.fragmented = !finish;
+    pass NIL;
+};
+
+// Append a complete CSI or SS3 key sequence with a single queue reservation.
+func:key_sequence = NIL(Session->:s, wild int8->:queue, int64:final_byte,
+                        int64:parameter, int64:modifier, bool:ss3) {
+    int64:size = 3i64;
+    if (parameter > 0i64) { size = size + 1i64; }
+    if (parameter >= 10i64) { size = size + 1i64; }
+    if (modifier > 1i64) { size = size + 2i64; }
+    if (modifier >= 10i64) { size = size + 1i64; }
+    relay room(s, size);
+    int64:at = s.count;
+    drop put_octet(queue, at, 27i64);
+    int64:prefix = 91i64;
+    if (ss3) { prefix = 79i64; }
+    drop put_octet(queue, at + 1i64, prefix);
+    at = at + 2i64;
+    if (parameter >= 10i64) {
+        drop put_octet(queue, at, 48i64 + parameter / 10i64);
+        at = at + 1i64;
+    }
+    if (parameter > 0i64) {
+        drop put_octet(queue, at, 48i64 + parameter % 10i64);
+        at = at + 1i64;
+    }
+    if (modifier > 1i64) {
+        drop put_octet(queue, at, 59i64);
+        at = at + 1i64;
+        if (modifier >= 10i64) {
+            drop put_octet(queue, at, 49i64);
+            at = at + 1i64;
+        }
+        drop put_octet(queue, at, 48i64 + modifier % 10i64);
+        at = at + 1i64;
+    }
+    drop put_octet(queue, at, final_byte);
+    s.count = s.count + size;
+    pass NIL;
+};
+
+// The wire orders keypad navigation like the editing block, with Begin last.
+func:keypad_key = bool(Session->:s, wild int8->:queue, int64:index, int64:mods) {
+    bool:application = raw input_mode(s, Mode.ApplicationKeypad);
+    if (application && mods == 0i64) {
+        // DEC keypad finals in the same order as window_key in real/window.c.
+        string:finals = "tvxrwqyspnuMI jklmnoX";
+        relay key_sequence(s, queue, finals.ptr[index] => int64, 0i64, 1i64, true);
+        pass true;
+    }
+    if (!application && index >= 11i64 && mods == 0i64) {
+        string:numeric = "\r\t *+,-./=";
+        relay room(s, 1i64);
+        drop put_octet(queue, s.count, numeric.ptr[index - 11i64] => int64);
+        s.count = s.count + 1i64;
+        pass true;
+    }
+    pass false;
+};
+
+fixed int64:named_key_base = 110000hexi64;
+
+func:add_key = NIL(Session->:s, wild int8->:queue, int64:code, int64:modifiers) {
+    if (modifiers == 2i64 && code >= 97i64 && code <= 122i64) {
+        relay room(s, 1i64);
+        drop put_octet(queue, s.count, code - 96i64);
+        s.count = s.count + 1i64;
+        pass NIL;
+    }
+    if (modifiers == 0i64) {
+        pick (code) {
+            (1i64) { pass relay append(s, queue, "\r"); },
+            (2i64) { pass relay append(s, queue, "\x1b"); },
+            (3i64) { pass relay append(s, queue, "\t"); },
+            (4i64) {
+                relay room(s, 1i64);
+                drop put_octet(queue, s.count, 127i64);
+                s.count = s.count + 1i64;
+                pass NIL;
+            },
+            (*) { }
+        }
+    }
+    if (modifiers == 1i64 && (code == 3i64 || code == named_key_base + 22i64)) {
+        pass relay append(s, queue, "\x1b[Z");
+    }
+    if (modifiers >= 0i64 && modifiers <= 15i64 && code >= named_key_base && code <= named_key_base + 43i64) {
+        int64:key = code - named_key_base;
+        // The wire flags are Shift, Control, Alt, Meta. xterm orders Alt first.
+        int64:modifier = 1i64 + (modifiers & 9i64) + (modifiers & 2i64) * 2i64 + (modifiers & 4i64) / 2i64;
+        if (key >= 23i64) {
+            int64:index = key - 23i64;
+            if (relay keypad_key(s, queue, index, modifiers)) { pass NIL; }
+            if (index < 10i64) { key = index; }
+            else if (index == 10i64) {
+                int64:parameter = 0i64;
+                if (modifier > 1i64) { parameter = 1i64; }
+                pass relay key_sequence(s, queue, 69i64, parameter, modifier, false);
+            }
+        }
+        if (key < 6i64 || (key >= 10i64 && key <= 13i64)) {
+            string:finals = "DCABHF    PQRS";
+            bool:ss3 = modifier == 1i64 && (key >= 10i64 || raw input_mode(s, Mode.ApplicationCursor));
+            int64:parameter = 0i64;
+            if (modifier > 1i64) { parameter = 1i64; }
+            pass relay key_sequence(s, queue, finals.ptr[key] => int64, parameter, modifier, ss3);
+        }
+        if ((key >= 6i64 && key <= 9i64) || (key >= 14i64 && key <= 21i64)) {
+            int64:parameter = 0i64;
+            pick (key) {
+                (6i64) { parameter = 5i64; }, (7i64) { parameter = 6i64; },
+                (8i64) { parameter = 2i64; }, (9i64) { parameter = 3i64; },
+                (14i64) { parameter = 15i64; }, (15i64) { parameter = 17i64; },
+                (16i64) { parameter = 18i64; }, (17i64) { parameter = 19i64; },
+                (18i64) { parameter = 20i64; }, (19i64) { parameter = 21i64; },
+                (20i64) { parameter = 23i64; }, (*) { parameter = 24i64; }
+            }
+            pass relay key_sequence(s, queue, 126i64, parameter, modifier, false);
+        }
+    }
+    relay log("input unsupported\n");
+    pass NIL;
+};
+
+// Each marker encodes (slot, end offset minus one) in the existing input FIFO.
+// The head report may be partially written. Other reports cannot be offered
+// until all earlier ones leave the FIFO, even if they are on a different PTY.
+func:focus_limit = int64(Connection->:conn, Session->:s, int64:offer) never fails {
+    int64:index = 0i64;
+    while (index < conn.focus_queue.count) decreases conn.focus_queue.count - index {
+        int64:marker = conn.focus_queue[index] => int64;
+        if (marker / queue_cap == s.slot) {
+            int64:boundary = marker % queue_cap + 1i64;
+            if (index != 0i64) { boundary = boundary - 3i64; }
+            if (boundary < offer) { pass boundary; }
+            pass offer;
+        }
+        index = index + 1i64;
+    }
+    pass offer;
+};
+
+func:advance_focus_queue = NIL(Connection->:conn, int64:slot, int64:written, bool:closed) {
+    int64:index = 0i64;
+    while (index < conn.focus_queue.count) decreases conn.focus_queue.count - index {
+        int64:marker = conn.focus_queue[index] => int64;
+        if (marker / queue_cap == slot) {
+            if (closed || marker % queue_cap < written) {
+                discard(relay list_remove(@conn.focus_queue, index));
+                continue;
+            }
+            conn.focus_queue[index] = (marker - written) =>! uint16;
+        }
+        index = index + 1i64;
+    }
+    pass NIL;
+};
+
+async func:flush = NIL(Bridge->:bridge, Connection->:conn, Session->:s, wild int8->:queue) {
+    while (!s.blocked && !s.child_done && !s.writes_finished && s.count > 0i64) decreases s.count {
+        int64:offer = s.count;
+        if (offer > payload) { offer = payload; }
+        offer = raw focus_limit(conn, s, offer);
+        if (offer == 0i64) { pass NIL; }
+        wild int8->:wire = raw wire_ptr(bridge);
+        drop put(wire, 0i64, s.handle);
+        drop put(wire, 1i64, offer);
+        drop put(wire, 2i64, 0i64);
+        wild int8->:copied = mcpy(#ptr_add<int8>(wire, 24i64), queue, offer);
+        Result<NIL>:sent = await call(bridge, write_pty, 24i64 + offer, conn.deadline);
+        if (sent.is_error) { fail sent.err; }
+        wild int8->:reply_wire = raw response(bridge, 24i64 + offer);
+        int64:n = raw word(reply_wire, 2i64);
+        int64:reason = raw word(reply_wire, 3i64);
+        if (n < 0i64 || n > offer || reason < 0i64 || reason > 1i64) { fail BadSeam; }
+        if (reason == 1i64) {
+            if (n != 0i64) { fail BadSeam; }
+            relay log("write NoChild\n");
+            s.writes_finished = true;
+            s.count = 0i64;
+            relay advance_focus_queue(conn, s.slot, 0i64, true);
+            pass NIL;
+        }
+        int64:at = n;
+        while (at < s.count) decreases s.count - at {
+            drop put_octet(queue, at - n, (raw octet(queue, at)));
+            at = at + 1i64;
+        }
+        s.count = s.count - n;
+        if (n > 0i64) { relay advance_focus_queue(conn, s.slot, n, false); }
+        if (n < offer) {
+            s.blocked = true;
+            pass NIL;
+        }
+    }
+    pass NIL;
+};
+
+func:rgb = int64(int64:r, int64:g, int64:b) never fails {
+    pass (r << 16i64) | (g << 8i64) | b;
+};
+
+func:cube = int64(int64:level) never fails {
+    if (level == 0i64) { pass 0i64; }
+    pass 55i64 + 40i64 * level;
+};
+
+func:color = int64(int64:index) never fails {
+    fixed int64[16]:ansi = [
+        000000hexi64, 800000hexi64, 008000hexi64, 808000hexi64,
+        000080hexi64, 800080hexi64, 008080hexi64, 0c0c0c0hexi64,
+        808080hexi64, 0ff0000hexi64, 00ff00hexi64, 0ffff00hexi64,
+        0000ffhexi64, 0ff00ffhexi64, 00ffffhexi64, 0ffffffhexi64
+    ];
+    if (index < 16i64) { pass ansi[index]; }
+    if (index < 232i64) {
+        int64:i = index - 16i64;
+        pass raw rgb((raw cube(i / 36i64)), (raw cube(i / 6i64 % 6i64)),
+                     (raw cube(i % 6i64)));
+    }
+    if (index < 256i64) {
+        int64:gray = 8i64 + 10i64 * (index - 232i64);
+        pass raw rgb(gray, gray, gray);
+    }
+    pass 0i64;
+};
+
+func:configured_value = int64(Config->:config, int64:key, int64:fallback) never fails {
+    if (config.values[key] == -1i32) { pass fallback; }
+    pass config.values[key] => int64;
+};
+
+async func:install_palette = NIL(Bridge->:bridge, Connection->:conn, Config->:config) {
+    wild int8->:wire = raw wire_ptr(bridge);
+    drop put(wire, 0i64, conn.display);
+    drop put(wire, 1i64, 258i64);
+    drop put(wire, 2i64, 0i64);
+    int64:index = 0i64;
+    while (index < 258i64) decreases 258i64 - index {
+        int64:rgb = raw color(index);
+        if (index < 16i64) { rgb = raw configured_value(config, config_ansi + index, rgb); }
+        if (index >= 256i64) { rgb = conn.default_colors[index - 256i64] => int64; }
+        drop put(wire, 3i64 + index, rgb);
+        index = index + 1i64;
+    }
+    Result<NIL>:sent = await call(bridge, palette, 24i64 + 258i64 * 8i64, conn.deadline);
+    if (sent.is_error) { fail sent.err; }
+    pass NIL;
+};
+
+async func:publish_title = bool(Bridge->:bridge, Connection->:conn, Session->:s,
+                               wild int8->:old_title) {
+    int64:length = s.parser.title_length;
+    bool:has_title = raw parser_has_window_title(@s.parser);
+    if (!has_title) { length = launcher_title.len; }
+    if (length < 0i64 || length > title_slots) { fail BadSeam; }
+    bool:changed = length != conn.title_length;
+    wild int8->:wire = raw wire_ptr(bridge);
+    wild int8->:out = #ptr_add<int8>(wire, 24i64);
+    int64:at = 0i64;
+    while (at < length) decreases length - at {
+        uint32:scalar = 0u32;
+        if (has_title) { scalar = raw parser_label_scalar(@s.parser, false, at); }
+        else { scalar = launcher_title.ptr[at] => uint32; }
+        changed = changed || scalar != (<-(#ptr_add<uint32>(old_title, at)));
+        <-(#ptr_add<uint32>(out, at)) = scalar;
+        at = at + 1i64;
+    }
+    if (!changed) { pass false; }
+    drop put(wire, 0i64, conn.display);
+    drop put(wire, 1i64, length);
+    drop put(wire, 2i64, 0i64);
+    // The host can write its response before dispatch returns.
+    wild int8->:saved = mcpy(old_title, out, length * 4i64);
+    Result<NIL>:sent = await call(bridge, title, 24i64 + length * 4i64, conn.deadline);
+    if (sent.is_error) { fail sent.err; }
+    conn.title_length = length;
+    pass true;
+};
+
+async func:close_child = NIL(Bridge->:bridge, Connection->:conn, Session->:s) {
+    Result<NIL>:closed = await request(bridge, close_pty, s.handle, 0i64, 0i64, conn.deadline);
+    if (closed.is_error) { fail closed.err; }
+    wild int8->:out = raw response(bridge, 24i64);
+    if (s.output_done) {
+        if ((raw word(out, 0i64)) != 0i64) { fail BadSeam; }
+    } else {
+        if ((raw word(out, 0i64)) != ended || (raw word(out, 1i64)) != s.handle ||
+            (raw word(out, 2i64)) != 3i64) { fail BadSeam; }
+        relay log_observed(ended);
+        relay ending(s, 3i64);
+    }
+    pass NIL;
+};
+
+async func:close_surface = NIL(Bridge->:bridge, Connection->:conn) {
+    int64:handoff_ns = 0i64;
+    if (conn.copy_enabled) { handoff_ns = conn.deadline / 2i64; }
+    Result<NIL>:closed = await request(bridge, close_display, conn.display,
+                                     handoff_ns, 0i64, conn.deadline);
+    if (closed.is_error) { fail closed.err; }
+    conn.display = 0i64;
+    pass NIL;
+};
+
+async func:next_events = int64(Bridge->:bridge, Connection->:conn, int64:wait) {
+    Result<NIL>:polled = await request(bridge, poll, wait, 0i64, 0i64, conn.deadline);
+    if (polled.is_error) { fail polled.err; }
+    int64:events = raw word((raw response(bridge, 24i64)), 0i64);
+    if (events < 0i64 || events > batch_cap) { fail BadSeam; }
+    if (events == 0i64) { relay log_observed(0i64); }
+    pass events;
+};
+
+async func:resize_session = NIL(Bridge->:bridge, Connection->:conn, Session->:s,
+                                 int64:a, int64:b) {
+    if (!(raw valid_size(a, b))) { fail BadGeometry; }
+    if (a == s.primary.width && b == s.primary.height) { pass NIL; }
+    Result<NIL>:resized = await request(bridge, resize, s.handle, a, b, conn.deadline);
+    if (resized.is_error) { fail resized.err; }
+    int64:outcome = raw word((raw response(bridge, 24i64)), 2i64);
+    if (outcome == 0i64) { relay log("resize applied\n"); }
+    else if (outcome == 1i64) { relay log("resize previous\n"); }
+    else if (outcome == 2i64) {
+        relay log("resize unavailable\n");
+        fail BadSeam;
+    } else { fail BadSeam; }
+    relay grid_resize_pair(@s.primary, @s.alternate, a, b);
+    s.dirty = true;
+    pass NIL;
+};
+
+async func:fit_layout = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions) {
+    int64:cols = conn.cols;
+    if (conn.layout == split) { cols = (cols - 1i64) / 2i64; }
+    int64:index = 0i64;
+    while (index < sessions.count) decreases sessions.count - index {
+        if (conn.layout == split || (<-sessions)[index].handle == conn.active) {
+            Result<NIL>:fitted = await resize_session(bridge, conn, @(<-sessions)[index], cols, conn.rows);
+            if (fitted.is_error) { fail fitted.err; }
+        }
+        index = index + 1i64;
+    }
+    pass NIL;
+};
+
+async func:event_step = bool(Bridge->:bridge, Connection->:conn, Session->:s,
+                             wild int8->:queue, wild int8->:event) {
+    int64:kind = raw word(event, 0i64);
+    int64:handle = raw word(event, 1i64);
+    int64:a = raw word(event, 2i64);
+    int64:b = raw word(event, 3i64);
+    relay log_observed(kind);
+    int64:expected = conn.display;
+    if ((kind >= child_output && kind <= ended) || (kind == sized && handle != conn.display)) {
+        expected = s.handle;
+    }
+    if (handle != expected || kind == 0i64) { fail BadSeam; }
+    if (kind == request_close) { pass true; }
+
+    if (kind == text_input || kind == paste || kind == child_output) {
+        if (a < 0i64 || a > payload) {
+            relay log("invalid event payload\n");
+            fail BadSeam;
+        }
+        string:bytes = string_from_bytes(#ptr_add<uint8>(event, 32i64), a);
+        if (kind == child_output) { relay consume_output(s, queue, conn.default_colors, bytes); }
+        else if (!s.child_done && !s.writes_finished) {
+            if (kind == text_input) { relay append(s, queue, bytes); }
+            else { relay add_paste(s, queue, bytes, b); }
+        }
+    }
+    if (kind == key && !s.child_done && !s.writes_finished) { relay add_key(s, queue, a, b); }
+    if (kind == writable) { s.blocked = false; }
+    if (kind == exited) {
+        if (s.child_done) { fail BadSeam; }
+        s.child_done = true;
+        s.count = 0i64;
+        relay advance_focus_queue(conn, s.slot, 0i64, true);
+        relay log("child exit ");
+        relay decimal(a =>! uint64);
+        relay log("\n");
+    }
+    if (kind == ended) { relay ending(s, a); }
+    if (kind == sized) {
+        Result<NIL>:fitted = await resize_session(bridge, conn, s, a, b);
+        if (fitted.is_error) { fail fitted.err; }
+    }
+    if (kind == request_pause || kind == request_resume) {
+        int64:op = pause;
+        if (kind == request_resume) { op = resume; }
+        Result<NIL>:flow = await request(bridge, op, s.handle, 0i64, 0i64, conn.deadline);
+        if (flow.is_error) { fail flow.err; }
+    }
+    if (kind == redraw) { s.dirty = true; }
+    Result<NIL>:wrote = await flush(bridge, conn, s, queue);
+    if (wrote.is_error) { fail wrote.err; }
+    pass false;
+};
+
+func:new_session = Session(int64:handle, int64:slot, int64:cols, int64:rows) {
+    Grid:primary = relay grid_new_capped(cols, rows, history_rows, history_bytes);
+    Grid:alternate = raw grid_new_alternate(@primary);
+    discard(relay clear_damage(@primary));
+    discard(relay clear_damage(@alternate));
+    ReplyQueue:replies = relay reply_queue_new(reply_cap);
+    pass Session{ primary: move(primary), alternate: move(alternate),
+                  parser: raw parser_new(), replies: move(replies),
+                  handle: handle, slot: slot, count: 0i64,
+                  reply_drops: 0u64, blocked: false, child_done: false,
+                  writes_finished: false, output_done: false, dirty: false,
+                  bell_scan: BellScan.Ordinary, bell: false, fragmented: false,
+                  bracketed: false, tab_length: -1i64,
+                  tab_label: [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+                              0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+                              0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32] };
+};
+
+func:find_session = int64(List<Session>->:sessions, int64:handle) never fails {
+    int64:index = 0i64;
+    while (index < sessions.count) decreases sessions.count - index {
+        if ((<-sessions)[index].handle == handle) { pass index; }
+        index = index + 1i64;
+    }
+    pass -1i64;
+};
+
+async func:create_session = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                                int64:cols, int64:rows) {
+    if (sessions.count >= session_cap) {
+        relay log("creation dropped capacity\n");
+        pass NIL;
+    }
+    Result<NIL>:spawned = await request(bridge, spawn_pty, 0i64, cols, rows, conn.deadline);
+    if (spawned.is_error) { fail spawned.err; }
+    wild int8->:out = raw response(bridge, 24i64);
+    int64:handle = raw word(out, 1i64);
+    if (handle <= 0i64) {
+        if (sessions.count == 0i64) { fail BadSeam; }
+        relay log("creation dropped spawn failure\n");
+        pass NIL;
+    }
+    if (handle == conn.display || (raw find_session(sessions, handle)) >= 0i64) { fail BadSeam; }
+    int64:slot = 0i64;
+    if (sessions.count == 1i64) { slot = 1i64 - (<-sessions)[0i64].slot; }
+    Session:new = relay new_session(handle, slot, cols, rows);
+    drop list_push(sessions, move(new));
+    if (conn.layouts && sessions.count == session_cap) {
+        conn.layout = tabs;
+        conn.layout_dirty = true;
+    }
+    if (conn.active == 0i64) { conn.active = handle; }
+    pass NIL;
+};
+
+async func:activate = NIL(Bridge->:bridge, Connection->:conn, Session->:s) {
+    Result<NIL>:selected = await request(bridge, select_pty, conn.display, s.handle, 0i64, conn.deadline);
+    if (selected.is_error) { fail selected.err; }
+    conn.active = s.handle;
+    s.dirty = true;
+    pass NIL;
+};
+
+async func:report_focus = NIL(Bridge->:bridge, Connection->:conn, Session->:s,
+                              wild int8->:queues, bool:gained) {
+    if (s.child_done || s.writes_finished || !(raw parser_reports_focus(@s.parser))) { pass NIL; }
+    wild int8->:queue = #ptr_add<int8>(queues, s.slot * queue_cap);
+    if (gained) { relay append(s, queue, "\x1b[I"); }
+    else { relay append(s, queue, "\x1b[O"); }
+    if (conn.focus_queue.count == focus_queue_cap) { fail BadSeam; }
+    drop list_push(@conn.focus_queue, (s.slot * queue_cap + s.count - 1i64) =>! uint16);
+    Result<NIL>:sent = await flush(bridge, conn, s, queue);
+    if (sent.is_error) { fail sent.err; }
+    pass NIL;
+};
+
+async func:flush_focus = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                             wild int8->:queues) {
+    while (conn.focus_queue.count > 0i64) decreases conn.focus_queue.count {
+        int64:before = conn.focus_queue.count;
+        int64:slot = (conn.focus_queue[0i64] => int64) / queue_cap;
+        int64:index = 0i64;
+        if (slot != (<-sessions)[0i64].slot) { index = 1i64; }
+        if (index >= sessions.count || slot != (<-sessions)[index].slot) { fail BadSeam; }
+        Result<NIL>:wrote = await flush(bridge, conn, @(<-sessions)[index],
+                                        #ptr_add<int8>(queues, slot * queue_cap));
+        if (wrote.is_error) { fail wrote.err; }
+        if (conn.focus_queue.count == before) { pass NIL; }
+    }
+    pass NIL;
+};
+
+async func:switch_active = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                               wild int8->:queues, int64:previous, int64:next) {
+    if (conn.window_focused) {
+        Result<NIL>:lost = await report_focus(bridge, conn, @(<-sessions)[previous], queues, false);
+        if (lost.is_error) { fail lost.err; }
+    }
+    Result<NIL>:selected = await activate(bridge, conn, @(<-sessions)[next]);
+    if (selected.is_error) { fail selected.err; }
+    if (conn.window_focused) {
+        Result<NIL>:gained = await report_focus(bridge, conn, @(<-sessions)[next], queues, true);
+        if (gained.is_error) { fail gained.err; }
+    }
+    pass NIL;
+};
+
+func:focus_state = bool(Connection->:conn, wild int8->:event) {
+    int64:state = raw word(event, 2i64);
+    if (!conn.focus_events || state < 0i64 || state > 1i64 ||
+        (raw word(event, 3i64)) != 0i64) { fail BadSeam; }
+    pass state == 1i64;
+};
+
+func:submission_outcome = NIL(Connection->:conn, List<Session>->:sessions, int64:kind,
+                               int64:op, int64:reason) {
+    if (conn.submission == 0i64 || conn.submission != op ||
+        (kind == accepted && reason != 0i64) || (kind == dropped && reason <= 0i64)) { fail BadSeam; }
+    if (kind == dropped) {
+        relay log("submission dropped ");
+        relay decimal(op =>! uint64);
+        relay log(" ");
+        relay decimal(reason =>! uint64);
+        relay log("\n");
+        if ((op == present || op == present_layout) && conn.submitted_bell) {
+            int64:owner = raw find_session(sessions, conn.submitted_owner);
+            if (owner >= 0i64) { (<-sessions)[owner].bell = true; }
+        }
+        if (op == present_layout) {
+            int64:second = raw find_session(sessions, conn.second_bell);
+            if (second >= 0i64) { (<-sessions)[second].bell = true; }
+        }
+    }
+    if (conn.layouts && (op == present || op == present_layout)) {
+        // A compositor failure may be transient. Retry once at the normal cadence.
+        conn.retrying_frame = kind == dropped && !conn.retrying_frame;
+        conn.layout_dirty = conn.layout_dirty || conn.retrying_frame;
+    }
+    conn.submission = 0i64;
+    pass NIL;
+};
+
+async func:route_event = bool(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                              wild int8->:queues, wild int8->:event) {
+    int64:kind = raw word(event, 0i64);
+    int64:handle = raw word(event, 1i64);
+    if (kind <= 0i64 || kind > window_focus) { fail BadSeam; }
+    int64:active = raw find_session(sessions, conn.active);
+    if (active < 0i64) { fail BadSeam; }
+    if (handle == conn.display) {
+        if (kind == window_focus || kind == request_close) {
+            relay log_observed(kind);
+            bool:gained = false;
+            if (kind == window_focus) { gained = relay focus_state(conn, event); }
+            if (conn.window_focused != gained) {
+                conn.window_focused = gained;
+                Result<NIL>:reported = await report_focus(bridge, conn, @(<-sessions)[active], queues, gained);
+                if (reported.is_error) { fail reported.err; }
+            }
+            pass kind == request_close;
+        }
+        if (kind == request_spawn || kind == request_activate || kind == request_split ||
+            kind == accepted || kind == dropped || (conn.layouts && kind == sized)) {
+            relay log_observed(kind);
+            if (kind == request_spawn) {
+                int64:cols = (<-sessions)[active].primary.width;
+                int64:rows = (<-sessions)[active].primary.height;
+                if (conn.layouts) { cols = conn.cols; rows = conn.rows; }
+                Result<NIL>:created = await create_session(bridge, conn, sessions, cols, rows);
+                if (created.is_error) { fail created.err; }
+            } else if (kind == request_activate) {
+                int64:split_only = raw word(event, 2i64);
+                if (split_only != 0i64 && conn.layout != split) { pass false; }
+                if (conn.paste_open) { relay log("activation dropped paste in progress\n"); }
+                else if (sessions.count > 1i64) {
+                    int64:next = (active + 1i64) % sessions.count;
+                    Result<NIL>:selected = await switch_active(bridge, conn, sessions, queues, active, next);
+                    if (selected.is_error) { fail selected.err; }
+                }
+            } else if (kind == request_split) {
+                if (!conn.layouts) { fail BadSeam; }
+                if (sessions.count != session_cap || conn.cols < 3i64) { pass false; }
+                if (conn.layout == split) { conn.layout = tabs; }
+                else { conn.layout = split; }
+                conn.layout_dirty = true;
+            } else if (kind == sized) {
+                conn.cols = raw word(event, 2i64);
+                conn.rows = raw word(event, 3i64);
+                if (!(raw valid_size(conn.cols, conn.rows))) { fail BadGeometry; }
+                if (conn.layout == split && conn.cols < 3i64) { conn.layout = tabs; }
+                conn.layout_dirty = true;
+            } else {
+                relay submission_outcome(conn, sessions, kind, (raw word(event, 2i64)),
+                                        (raw word(event, 3i64)));
+                pass false;
+            }
+            if (conn.layouts) {
+                Result<NIL>:fitted = await fit_layout(bridge, conn, sessions);
+                if (fitted.is_error) { fail fitted.err; }
+            }
+            pass false;
+        }
+    } else if (!(kind >= child_output && kind <= ended) && (kind != sized || conn.layouts)) {
+        fail BadSeam;
+    }
+
+    int64:index = active;
+    if (handle != conn.display) {
+        index = raw find_session(sessions, handle);
+        if (index < 0i64) { fail BadSeam; }
+    } else if (kind >= child_output && kind <= ended) { fail BadSeam; }
+
+    if (kind == paste) {
+        int64:flags = raw word(event, 3i64);
+        if (flags < 0i64 || flags > 4i64) { fail BadSeam; }
+        bool:start = flags == 0i64 || (flags & 1i64) != 0i64;
+        if (start == conn.paste_open) { fail BadSeam; }
+        if (start) { conn.paste_owner = conn.active; }
+        conn.paste_open = flags != 0i64 && (flags & 2i64) == 0i64;
+        index = raw find_session(sessions, conn.paste_owner);
+        if (index < 0i64) {
+            relay log_observed(kind);
+            pass false;
+        }
+    }
+    wild int8->:queue = #ptr_add<int8>(queues, (<-sessions)[index].slot * queue_cap);
+    Result<bool>:step = await event_step(bridge, conn, @(<-sessions)[index], queue, event);
+    if (step.is_error) { fail step.err; }
+    pass step.value;
+};
+
+async func:retire = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions, int64:index) {
+    Result<NIL>:closed = await close_child(bridge, conn, @(<-sessions)[index]);
+    if (closed.is_error) { fail closed.err; }
+    discard(relay list_remove(sessions, index));
+    pass NIL;
+};
+
+async func:reap_finished = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                               wild int8->:queues) {
+    int64:index = 0i64;
+    while (index < sessions.count && sessions.count > 1i64) decreases 2i64 * sessions.count - index {
+        if ((<-sessions)[index].child_done && (<-sessions)[index].output_done) {
+            if ((<-sessions)[index].handle == conn.active) {
+                int64:next = (index + 1i64) % sessions.count;
+                Result<NIL>:selected = await switch_active(bridge, conn, sessions, queues, index, next);
+                if (selected.is_error) { fail selected.err; }
+            }
+            Result<NIL>:closed = await retire(bridge, conn, sessions, index);
+            if (closed.is_error) { fail closed.err; }
+            if (conn.layouts) {
+                if (conn.layout == split) { conn.layout = plain; }
+                conn.layout_dirty = true;
+                Result<NIL>:fitted = await fit_layout(bridge, conn, sessions);
+                if (fitted.is_error) { fail fitted.err; }
+            }
+        } else { index = index + 1i64; }
+    }
+    pass NIL;
+};
+
+func:refresh_tabs = NIL(Connection->:conn, List<Session>->:sessions) never fails {
+    if (conn.layout != tabs) { pass NIL; }
+    int64:index = 0i64;
+    while (index < sessions.count) decreases sessions.count - index {
+        Session->:s = @(<-sessions)[index];
+        int64:length = s.parser.title_length;
+        if (length != s.tab_length) { conn.layout_dirty = true; }
+        s.tab_length = length;
+        if (length > tab_scalars) { length = tab_scalars; }
+        int64:at = 0i64;
+        while (at < length) decreases length - at {
+            uint32:scalar = raw parser_label_scalar(@s.parser, false, at);
+            if (scalar != s.tab_label[at]) { conn.layout_dirty = true; }
+            s.tab_label[at] = scalar;
+            at = at + 1i64;
+        }
+        index = index + 1i64;
+    }
+    pass NIL;
+};
+
+func:frame_pending = bool(Connection->:conn, List<Session>->:sessions, int64:active) never fails {
+    pass conn.layout_dirty || (<-sessions)[active].dirty ||
+        (conn.layout == split && (<-sessions)[1i64 - active].dirty);
+};
+
+func:wrap_bits = int64(Grid->:g) {
+    int64:row = 0i64;
+    int64:mask = 0i64;
+    while (row < g.height) decreases g.height - row {
+        if (relay grid_wraps(g, row)) { mask = mask | (1i64 << row); }
+        row = row + 1i64;
+    }
+    pass mask;
+};
+
+func:pane_wrap_bits = int64(Session->:s) {
+    if (s.parser.alternate_active) { pass relay wrap_bits(@s.alternate); }
+    pass relay wrap_bits(@s.primary);
+};
+
+func:pane_frame = int64(Session->:s, wild int8->:wire) {
+    if (s.parser.alternate_active) { pass relay frame(@s.alternate, wire, s.bell); }
+    pass relay frame(@s.primary, wire, s.bell);
+};
+
+func:tab_frame = NIL(List<Session>->:sessions, wild int8->:wire) never fails {
+    int64:index = 0i64;
+    while (index < session_cap) decreases session_cap - index {
+        int64:base = 7i64 + index * tab_words;
+        drop put(wire, base, 0i64);
+        drop put(wire, base + 1i64, 0i64);
+        int64:at = 0i64;
+        while (at < tab_scalars / 2i64) decreases tab_scalars / 2i64 - at {
+            drop put(wire, base + 2i64 + at, 0i64);
+            at = at + 1i64;
+        }
+        if (index < sessions.count) {
+            Session->:s = @(<-sessions)[index];
+            drop put(wire, base, s.handle);
+            drop put(wire, base + 1i64, s.tab_length);
+            int64:length = s.tab_length;
+            if (length > tab_scalars) { length = tab_scalars; }
+            wild int8->:label = #ptr_add<int8>(wire, (base + 2i64) * 8i64);
+            at = 0i64;
+            while (at < length) decreases length - at {
+                <-(#ptr_add<uint32>(label, at)) = s.tab_label[at];
+                at = at + 1i64;
+            }
+        }
+        index = index + 1i64;
+    }
+    pass NIL;
+};
+
+func:layout_frame = int64(Connection->:conn, List<Session>->:sessions, wild int8->:wire) {
+    drop put(wire, 3i64, conn.layout);
+    drop put(wire, 4i64, conn.cols);
+    drop put(wire, 5i64, conn.rows);
+    drop put(wire, 6i64, conn.active);
+    int64:at = 7i64;
+    if (conn.layout == tabs) {
+        drop tab_frame(sessions, wire);
+        at = at + session_cap * tab_words;
+    }
+    int64:index = 0i64;
+    while (index < sessions.count) decreases sessions.count - index {
+        Session->:s = @(<-sessions)[index];
+        if (conn.layout == split || s.handle == conn.active) {
+            drop put(wire, at, s.handle);
+            at = at + 1i64;
+            int64:size = relay pane_frame(s, #ptr_add<int8>(wire, at * 8i64));
+            at = at + size / 8i64;
+        }
+        index = index + 1i64;
+    }
+    pass at * 8i64;
+};
+
+async func:draw_visible = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                             int64:active, wild int8->:old_title) {
+    if (conn.submission != 0i64) { pass NIL; }
+    if ((raw frame_pending(conn, sessions, active)) && (mono_now()) >= conn.frame_due) {
+        wild int8->:wire = raw wire_ptr(bridge);
+        drop put(wire, 0i64, conn.display);
+        int64:wraps = 0i64;
+        if (conn.copy_enabled) { wraps = relay pane_wrap_bits(@(<-sessions)[active]); }
+        drop put(wire, 1i64, wraps);
+        drop put(wire, 2i64, 0i64);
+        int64:op = present;
+        int64:size = 0i64;
+        if (conn.layout == plain) {
+            size = 24i64 + (relay pane_frame(@(<-sessions)[active], #ptr_add<int8>(wire, 24i64)));
+        } else {
+            op = present_layout;
+            size = relay layout_frame(conn, sessions, wire);
+        }
+        Result<NIL>:sent = await call(bridge, op, size, conn.deadline);
+        if (sent.is_error) { fail sent.err; }
+        conn.submission = op;
+        conn.submitted_owner = (<-sessions)[active].handle;
+        conn.submitted_bell = (<-sessions)[active].bell;
+        conn.second_bell = 0i64;
+        (<-sessions)[active].bell = false;
+        (<-sessions)[active].dirty = false;
+        if (conn.layout == split) {
+            Session->:other = @(<-sessions)[1i64 - active];
+            if (other.bell) { conn.second_bell = other.handle; }
+            other.bell = false;
+            other.dirty = false;
+        }
+        conn.layout_dirty = false;
+        conn.frame_due = mono_now() + frame_interval_ns;
+    } else {
+        Result<bool>:named = await publish_title(bridge, conn, @(<-sessions)[active], old_title);
+        if (named.is_error) { fail named.err; }
+        if (named.value) { conn.submission = title; }
+    }
+    pass NIL;
+};
+
+async func:process_events = NIL(Bridge->:bridge, Connection->:conn, List<Session>->:sessions,
+                                wild int8->:snapshot, int64:startup_events, Config->:config) {
+    wild int8->:old_title = calloc(title_slots, 4i64);
+    defer { dalloc(old_title); }
+    int64:at = 0i64;
+    while (at < launcher_title.len) decreases launcher_title.len - at {
+        <-(#ptr_add<uint32>(old_title, at)) = launcher_title.ptr[at] => uint32;
+        at = at + 1i64;
+    }
+    conn.title_length = launcher_title.len;
+    wild int8->:queues = alloc(session_cap * queue_cap);
+    defer { dalloc(queues); }
+    Result<NIL>:configured = await install_palette(bridge, conn, config);
+    if (configured.is_error) { fail configured.err; }
+    conn.submission = palette;
+
+    int64:prefetched = startup_events;
+    while (true) unbounded {
+        int64:events = prefetched;
+        prefetched = 0i64;
+        if (events == 0i64) {
+            int64:wait = conn.wait_cap;
+            int64:active = raw find_session(sessions, conn.active);
+            if (active < 0i64) { fail BadSeam; }
+            if ((raw frame_pending(conn, sessions, active)) && conn.submission == 0i64) {
+                int64:left = conn.frame_due - mono_now();
+                if (left < 0i64) { left = 0i64; }
+                if (left < wait) { wait = left; }
+            }
+            Result<int64>:received = await next_events(bridge, conn, wait);
+            if (received.is_error) { fail received.err; }
+            events = received.value;
+            wild int8->:batch = raw response(bridge, 24i64);
+            wild int8->:saved = mcpy(snapshot, #ptr_add<int8>(batch, 8i64), events * event_bytes);
+        }
+        int64:index = 0i64;
+        while (index < events) decreases events - index {
+            Result<bool>:step = await route_event(bridge, conn, sessions, queues,
+                                                #ptr_add<int8>(snapshot, index * event_bytes));
+            if (step.is_error) { fail step.err; }
+            if (step.value) { pass NIL; }
+            Result<NIL>:reaped = await reap_finished(bridge, conn, sessions, queues);
+            if (reaped.is_error) { fail reaped.err; }
+            Result<NIL>:flushed = await flush_focus(bridge, conn, sessions, queues);
+            if (flushed.is_error) { fail flushed.err; }
+            index = index + 1i64;
+        }
+        int64:active = raw find_session(sessions, conn.active);
+        if (active < 0i64) { fail BadSeam; }
+        drop refresh_tabs(conn, sessions);
+        Result<NIL>:drawn = await draw_visible(bridge, conn, sessions, active, old_title);
+        if (drawn.is_error) { fail drawn.err; }
+        if (sessions.count == 1i64 && (<-sessions)[active].child_done && (<-sessions)[active].output_done
+            && !(raw frame_pending(conn, sessions, active)) && conn.submission == 0i64) { pass NIL; }
+    }
+    pass NIL;
+};
+
+func:config_diagnostic = NIL(string:problem, int64:line) {
+    // Diagnostics are separate from the session event transcript.
+    relay config_stderr("config: ");
+    relay config_stderr(problem);
+    if (line > 0i64) {
+        relay config_stderr(" at line ");
+        string:digits = "0123456789";
+        int64:divisor = 1000i64;
+        while (divisor >= 1i64) decreases divisor {
+            if (line >= divisor || divisor == 1i64) {
+                int64:digit = line / divisor % 10i64;
+                relay config_stderr(string_from_bytes(#ptr_add<uint8>(digits.ptr =>! wild uint8->, digit), 1i64));
+            }
+            divisor = divisor / 10i64;
+        }
+    }
+    relay config_stderr("\n");
+    fail BadSessionConfig;
+};
+
+func:config_stderr = NIL(string:message) {
+    int64:done = relay write(2i32 =>! fd, message.ptr, message.len);
+    if (done != message.len) { fail OutputFailed; }
+    pass NIL;
+};
+
+func:pack_spawn_value = NIL(wild int8->:wire, wild uint8->:data, int64:length,
+                            bool:arguments) never fails {
+    wild int8->:copied = mcpy(wire, data, length);
+    if (arguments) {
+        int64:i = 0i64;
+        while (i < length) decreases length - i {
+            if ((raw octet(wire, i)) == 9i64) { drop put_octet(wire, i, 0i64); }
+            i = i + 1i64;
+        }
+    }
+    pass NIL;
+};
+
+async func:load_config = NIL(Bridge->:bridge, Connection->:conn, Config->:config) {
+    Result<NIL>:received = await call(bridge, get_config, config_get_size, conn.deadline);
+    if (received.is_error) { fail received.err; }
+    wild int8->:input = raw response(bridge, config_get_size);
+    int64:status = raw word(input, 0i64);
+    if (status == 1i64) { relay config_diagnostic("could not read file", 0i64); }
+    if (status == 2i64) { relay config_diagnostic("file too large", 0i64); }
+    if (status == 3i64) { relay config_diagnostic("invalid profile name", 0i64); }
+    int64:bytes = raw word(input, 1i64);
+    int64:name_length = raw word(input, 2i64);
+    if (status != 0i64 || bytes < 0i64 || bytes > config_file_cap ||
+        name_length < 0i64 || name_length > config_name_cap) { fail BadSeam; }
+    string:name = string_from_bytes(#ptr_add<uint8>(input, 24i64), name_length);
+    if (name_length != 0i64 && !(raw valid_config_name(name, 0i64, name.len))) {
+        relay config_diagnostic("invalid profile name", 0i64);
+    }
+    string:source = string_from_bytes(#ptr_add<uint8>(input, 24i64 + config_name_cap), bytes);
+    ConfigIssue:issue = raw parse_config(config, source, name, max_cols, max_rows);
+    if (issue.problem.len != 0i64) { relay config_diagnostic(issue.problem, issue.line); }
+
+    wild int8->:wire = raw wire_ptr(bridge);
+    int64:at = 24i64;
+    int64:key = config_program;
+    while (key <= config_cwd) decreases config_cwd + 1i64 - key {
+        int32:encoded = config.values[key];
+        int64:length = -1i64;
+        if (encoded != -1i32) {
+            ConfigSpan:value = raw config_span(encoded);
+            length = value.length;
+            if (length > 0i64) {
+                wild uint8->:data = #ptr_add<uint8>(source.ptr =>! wild uint8->, value.at);
+                drop pack_spawn_value(#ptr_add<int8>(wire, at), data, length, key == config_args);
+                at = at + length;
+            }
+            config.values[key] = -1i32;
+        }
+        drop put(wire, key, length);
+        key = key + 1i64;
+    }
+    Result<NIL>:applied = await call(bridge, apply_config, at, conn.deadline);
+    if (applied.is_error) { fail applied.err; }
+    pass NIL;
+};
+
+async func:open_session = NIL(Bridge->:bridge, Connection->:conn) {
+    Result<NIL>:negotiated = await request(bridge, hello, 1i64, layout_v1 | config_v1 | focus_v1 | copy_v1, 0i64, conn.deadline);
+    if (negotiated.is_error) { fail negotiated.err; }
+    if ((raw word((raw response(bridge, 24i64)), 2i64)) != 1i64) {
+        relay log("session refused\n");
+        pass NIL;
+    }
+    int64:features = raw word((raw response(bridge, 24i64)), 3i64);
+    conn.layouts = (features & layout_v1) != 0i64;
+    conn.focus_events = (features & focus_v1) != 0i64;
+    bool:copy_feature = (features & copy_v1) != 0i64;
+    Config:config = raw default_config();
+    if ((features & config_v1) != 0i64) {
+        Result<NIL>:loaded = await load_config(bridge, conn, @config);
+        if (loaded.is_error) { fail loaded.err; }
+    }
+    conn.default_colors = [
+        (raw configured_value(@config, config_foreground, default_foreground => int64)) =>! uint32,
+        (raw configured_value(@config, config_background, default_background => int64)) =>! uint32];
+    int64:initial_cols = raw configured_value(@config, config_columns, 8i64);
+    int64:initial_rows = raw configured_value(@config, config_rows, 2i64);
+    int64:copy_disabled = 0i64;
+    conn.copy_enabled = copy_feature && (raw configured_value(@config, config_user_copy, 1i64)) == 1i64;
+    if (copy_feature && !conn.copy_enabled) { copy_disabled = 1i64; }
+    Result<NIL>:opened = await request(bridge, open_display, copy_disabled, initial_cols, initial_rows, conn.deadline);
+    if (opened.is_error) { fail opened.err; }
+    wild int8->:out = raw response(bridge, 24i64);
+    conn.display = raw word(out, 1i64);
+    if (conn.display <= 0i64) { fail BadSeam; }
+    int64:cols = raw word(out, 2i64);
+    int64:rows = raw word(out, 3i64);
+    wild int8->:snapshot = alloc(batch_cap * event_bytes);
+    defer { dalloc(snapshot); }
+    int64:startup_events = 0i64;
+    while (cols == 0i64 && rows == 0i64) unbounded {
+        Result<int64>:sized_batch = await next_events(bridge, conn, conn.wait_cap);
+        if (sized_batch.is_error) { fail sized_batch.err; }
+        wild int8->:first = #ptr_add<int8>((raw response(bridge, 24i64)), 8i64);
+        int64:index = 0i64;
+        while (index < sized_batch.value) decreases sized_batch.value - index {
+            wild int8->:event = #ptr_add<int8>(first, index * event_bytes);
+            index = index + 1i64;
+            int64:kind = raw word(event, 0i64);
+            if ((raw word(event, 1i64)) != conn.display) { fail BadSeam; }
+            relay log_observed(kind);
+            if (kind == window_focus) {
+                conn.window_focused = relay focus_state(conn, event);
+                continue;
+            }
+            if (kind == request_close) {
+                Result<NIL>:closed = await close_surface(bridge, conn);
+                if (closed.is_error) { fail closed.err; }
+                relay log("session closed\n");
+                pass NIL;
+            }
+            if (kind != sized) { fail BadSeam; }
+            cols = raw word(event, 2i64);
+            rows = raw word(event, 3i64);
+            if (!(raw valid_size(cols, rows))) { fail BadGeometry; }
+            startup_events = sized_batch.value - index;
+            wild int8->:saved = mcpy(snapshot, #ptr_add<int8>(event, event_bytes),
+                                    startup_events * event_bytes);
+            break;
+        }
+    }
+    if (!(raw valid_size(cols, rows))) { fail BadGeometry; }
+
+    conn.cols = cols;
+    conn.rows = rows;
+    List<Session>:sessions = raw list_init::<Session>(session_cap);
+    Result<NIL>:created = await create_session(bridge, conn, @sessions, cols, rows);
+    if (created.is_error) { fail created.err; }
+    Result<NIL>:ran = await process_events(bridge, conn, @sessions, snapshot, startup_events, @config);
+    bool:lost = false;
+    if (ran.is_error) {
+        lost = raw driver_lost(ran.err);
+        int64:active = raw find_session(@sessions, conn.active);
+        Cursor:last = raw cursor(@sessions[active].primary);
+        if (sessions[active].parser.alternate_active) { last = raw cursor(@sessions[active].alternate); }
+        relay log("last cursor ");
+        relay decimal(last.row =>! uint64);
+        relay log(" ");
+        relay decimal(last.col =>! uint64);
+        relay log("\n");
+    }
+
+    bool:cleanup_failed = false;
+    Error:cleanup_error = BadSeam;
+    int64:index = 0i64;
+    while (index < sessions.count) decreases sessions.count - index {
+        if (lost) {
+            if (!sessions[index].output_done) { relay ending(@sessions[index], 3i64); }
+        } else {
+            Result<NIL>:retired = await close_child(bridge, conn, @sessions[index]);
+            if (retired.is_error) {
+                lost = raw driver_lost(retired.err);
+                if (!cleanup_failed || lost) { cleanup_error = retired.err; }
+                cleanup_failed = true;
+                if (!sessions[index].output_done) { relay ending(@sessions[index], 3i64); }
+            }
+        }
+        index = index + 1i64;
+    }
+    if (cleanup_failed) { fail cleanup_error; }
+    if (ran.is_error) { fail ran.err; }
+    Result<NIL>:closed = await close_surface(bridge, conn);
+    if (closed.is_error) { fail closed.err; }
+    relay log("session closed\n");
+    pass NIL;
+};
+
+pub async func:session_run = NIL(string:driver, int64:deadline_ns) {
+    // A quarter-deadline wait leaves at least three quarters for dispatch.
+    if (deadline_ns < 4000000i64 || deadline_ns > 60000000000i64) { fail BadSessionConfig; }
+    int64:wait = deadline_ns / 4i64;
+    if (wait > poll_ns) { wait = poll_ns; }
+    // Includes both old and replacement grid storage, wire and scratch.
+    int64:resize_rows = 3i64 * max_rows + 2i64 * history_rows;
+    int64:private_payload = resize_rows * (max_cols * #size_of<Cell> + 1i64)
+        + 3i64 * max_rows * #size_of<Damage> + 12256i64 + reply_cap + queue_cap;
+    int64:shared_payload = bridge_bytes + 8192i64 + title_slots * 4i64 + batch_cap * event_bytes;
+    // Two 104-byte label prefixes and 32 bytes added to Connection.
+    int64:layout_bytes = session_cap * (tab_scalars * 4i64 + 8i64) + 32i64;
+    // Config bytes reuse the Bridge. This allowance includes the host's
+    // retained spawn strings and argv plus parser/host startup scratch.
+    int64:config_bytes = 2048i64;
+    if (parser_title_focus_bytes > title_stack_bytes ||
+        private_payload + title_stack_bytes + storage_reserve > session_budget ||
+        shared_payload + storage_reserve + layout_bytes + config_bytes > shared_budget ||
+        #size_of<Session> > storage_reserve ||
+        #size_of<Connection> + focus_queue_cap * #size_of<uint16> > storage_reserve) { fail BadSessionConfig; }
+    Path:path = relay path_parse(driver);
+    Result<Bridge>:started = await spawn_driver(path, bridge_bytes, 1i64,
+        -6012223697057461779i64, raw duration_ns(deadline_ns));
+    Bridge:bridge = move(started) ?! BadSeam;
+    defer { drop bridge_reap(@bridge); }
+    Connection:conn = Connection{ deadline: deadline_ns, wait_cap: wait, display: 0i64,
+        active: 0i64, submission: 0i64, submitted_owner: 0i64, default_colors: [0u32, 0u32],
+        frame_due: 0i64, title_length: 0i64, paste_owner: 0i64, paste_open: false,
+        layouts: false, layout_dirty: false, retrying_frame: false,
+        focus_events: false, window_focused: false, submitted_bell: false, layout: plain, cols: 0i64, rows: 0i64,
+        copy_enabled: false, second_bell: 0i64, focus_queue: raw list_init::<uint16>(focus_queue_cap) };
+    Result<NIL>:ran = await open_session(@bridge, @conn);
+    if (ran.is_error) {
+        if (raw driver_lost(ran.err)) {
+            Result<NIL>:poisoned = await check_poison(@bridge, deadline_ns);
+            if (poisoned.is_error) { fail poisoned.err; }
+            if (conn.display > 0i64) { relay log("display lost\n"); }
+            if (ran.err == EDriverDeadline) {
+                relay check_kill(@bridge);
+                relay log("session deadline\n");
+            } else { relay log("session lost\n"); }
+        } else {
+            if (conn.display > 0i64) {
+                Result<NIL>:closed = await close_surface(@bridge, @conn);
+                if (closed.is_error) { fail closed.err; }
+            }
+            relay log("session failed\n");
+            fail ran.err;
+        }
+    }
+    Result<NIL>:closed = await bridge_close(@bridge, raw duration_ns(deadline_ns));
+    if (closed.is_error) { fail closed.err; }
+    pass NIL;
+};

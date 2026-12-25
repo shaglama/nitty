@@ -1,0 +1,261 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:config;
+
+pub fixed int64:config_file_cap = 4096i64;
+pub fixed int64:config_name_cap = 32i64;
+pub fixed int64:config_line_cap = 255i64;
+fixed int64:profile_cap = 4i64;
+fixed int64:arg_cap = 8i64;
+pub fixed int64:config_program = 0i64;
+pub fixed int64:config_args = 1i64;
+pub fixed int64:config_cwd = 2i64;
+pub fixed int64:config_columns = 3i64;
+pub fixed int64:config_rows = 4i64;
+pub fixed int64:config_foreground = 5i64;
+pub fixed int64:config_background = 6i64;
+pub fixed int64:config_ansi = 7i64;
+
+pub fixed int64:config_user_copy = 23i64;
+
+pub struct:Config = { int32[24]:values; };
+pub struct:ConfigIssue = { string:problem; int64:line; };
+struct:Scan = {
+    int32[4]:names;
+    int64:profiles;
+    int64:seen;
+    bool:apply;
+    bool:found;
+};
+pub struct:ConfigSpan = { int64:at; int64:length; };
+
+pub func:default_config = Config() never fails {
+    pass Config{values: [
+        -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32,
+        -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32,
+        -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32, -1i32
+    ]};
+};
+
+func:skip_spaces = int64(string:text, int64:first, int64:stop) never fails {
+    int64:at = first;
+    while (at < stop && text.ptr[at] == 32u8) decreases stop - at {
+        at = at + 1i64;
+    }
+    pass at;
+};
+
+func:trim_right = int64(string:text, int64:first, int64:stop) never fails {
+    int64:at = stop;
+    while (at > first && text.ptr[at - 1i64] == 32u8) decreases at - first {
+        at = at - 1i64;
+    }
+    pass at;
+};
+
+func:matches = bool(string:text, int64:at, int64:length, string:word) never fails {
+    if (length != word.len) { pass false; }
+    int64:i = 0i64;
+    while (i < length) decreases length - i {
+        if (text.ptr[at + i] != word.ptr[i]) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:number = int64(string:text, int64:first, int64:stop) never fails {
+    if (stop <= first || stop - first > 2i64) { pass -1i64; }
+    int64:n = 0i64;
+    int64:i = first;
+    while (i < stop) decreases stop - i {
+        int64:digit = (text.ptr[i] => int64) - 48i64;
+        if (digit < 0i64 || digit > 9i64) { pass -1i64; }
+        n = n * 10i64 + digit;
+        i = i + 1i64;
+    }
+    pass n;
+};
+
+func:rgb_value = int64(string:text, int64:first, int64:stop) never fails {
+    if (stop - first != 7i64 || text.ptr[first] != 35u8) { pass -1i64; }
+    int64:n = 0i64;
+    int64:i = first + 1i64;
+    while (i < stop) decreases stop - i {
+        int64:byte = text.ptr[i] => int64;
+        int64:digit = -1i64;
+        if (byte >= 48i64 && byte <= 57i64) { digit = byte - 48i64; }
+        else if (byte >= 65i64 && byte <= 70i64) { digit = byte - 55i64; }
+        else if (byte >= 97i64 && byte <= 102i64) { digit = byte - 87i64; }
+        if (digit < 0i64) { pass -1i64; }
+        n = n * 16i64 + digit;
+        i = i + 1i64;
+    }
+    pass n;
+};
+
+func:key_id = int64(string:text, int64:first, int64:stop) never fails {
+    int64:length = stop - first;
+    if (raw matches(text, first, length, "program")) { pass config_program; }
+    if (raw matches(text, first, length, "args")) { pass config_args; }
+    if (raw matches(text, first, length, "cwd")) { pass config_cwd; }
+    if (raw matches(text, first, length, "columns")) { pass config_columns; }
+    if (raw matches(text, first, length, "rows")) { pass config_rows; }
+    if (raw matches(text, first, length, "foreground")) { pass config_foreground; }
+    if (raw matches(text, first, length, "background")) { pass config_background; }
+    if (raw matches(text, first, length, "user_copy")) { pass config_user_copy; }
+    if (length > 5i64 && (raw matches(text, first, 5i64, "color"))) {
+        int64:suffix = first + 5i64;
+        if (stop - suffix > 1i64 && text.ptr[suffix] == 48u8) { pass -1i64; }
+        int64:n = raw number(text, suffix, stop);
+        if (n >= 0i64 && n < 16i64) { pass config_ansi + n; }
+    }
+    pass -1i64;
+};
+
+pub func:valid_config_name = bool(string:text, int64:first, int64:stop) never fails {
+    if (stop <= first || stop - first > config_name_cap) { pass false; }
+    int64:i = first;
+    while (i < stop) decreases stop - i {
+        uint8:c = text.ptr[i];
+        if (!((c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) ||
+              (c >= 97u8 && c <= 122u8) || c == 45u8 || c == 95u8)) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:valid_spawn_value = bool(string:text, int64:first, int64:stop, int64:key) never fails {
+    if (first == stop) { pass key == config_args; }
+    int64:count = 1i64;
+    int64:i = first;
+    bool:previous_tab = true;
+    while (i < stop) decreases stop - i {
+        uint8:c = text.ptr[i];
+        if (c == 9u8) {
+            if (key != config_args || previous_tab || count == arg_cap) { pass false; }
+            count = count + 1i64;
+        }
+        previous_tab = c == 9u8;
+        i = i + 1i64;
+    }
+    pass !previous_tab;
+};
+
+// Pack byte offset and length in one word. These are only used while
+// the original file bytes are still in the Bridge.
+func:span = int32(int64:offset, int64:length) never fails {
+    pass (offset * 256i64 + length) =>! int32;
+};
+
+pub func:config_span = ConfigSpan(int32:encoded) never fails {
+    int64:n = encoded => int64;
+    pass ConfigSpan{at: n / 256i64, length: n % 256i64};
+};
+
+func:issue = ConfigIssue(string:problem, int64:line) never fails {
+    pass ConfigIssue{problem: string_from_bytes(problem.ptr, problem.len), line: line};
+};
+
+func:section = string(Scan->:scan, string:text, int64:first, int64:stop,
+                      string:requested) never fails {
+    if (stop - first < 2i64 || text.ptr[stop - 1i64] != 93u8) { pass "malformed syntax"; }
+    int64:at = first + 1i64;
+    int64:length = stop - 1i64 - at;
+    if (!(raw valid_config_name(text, at, at + length))) { pass "invalid profile name"; }
+    int32:encoded = raw span(at, length);
+    int64:p = 0i64;
+    while (p < scan.profiles) decreases scan.profiles - p {
+        ConfigSpan:previous = raw config_span(scan.names[p]);
+        if (previous.length == length) {
+            int64:i = 0i64;
+            while (i < length && text.ptr[at + i] == text.ptr[previous.at + i]) decreases length - i {
+                i = i + 1i64;
+            }
+            if (i == length) { pass "duplicate profile"; }
+        }
+        p = p + 1i64;
+    }
+    if (scan.profiles == profile_cap) { pass "too many profiles"; }
+    scan.names[scan.profiles] = encoded;
+    scan.profiles = scan.profiles + 1i64;
+    scan.seen = 0i64;
+    scan.apply = raw matches(text, at, length, requested);
+    scan.found = scan.found || scan.apply;
+    pass "";
+};
+
+func:setting = string(Config->:config, Scan->:scan, string:text, int64:first,
+                      int64:stop, int64:max_columns, int64:max_rows) never fails {
+    int64:equals = first;
+    while (equals < stop && text.ptr[equals] != 61u8) decreases stop - equals {
+        equals = equals + 1i64;
+    }
+    if (equals == first || equals == stop) { pass "malformed syntax"; }
+    int64:key_stop = raw trim_right(text, first, equals);
+    int64:key = raw key_id(text, first, key_stop);
+    if (key < 0i64) { pass "unknown key"; }
+    int64:bit = 1i64 << key;
+    if ((scan.seen & bit) != 0i64) { pass "duplicate key"; }
+    scan.seen = scan.seen | bit;
+    int64:value_start = raw skip_spaces(text, equals + 1i64, stop);
+    int64:typed = 0i64;
+    if (key <= config_cwd) {
+        if (!(raw valid_spawn_value(text, value_start, stop, key))) {
+            if (key == config_program) { pass "invalid program"; }
+            if (key == config_cwd) { pass "invalid cwd"; }
+            pass "invalid args";
+        }
+        typed = (raw span(value_start, stop - value_start)) => int64;
+    } else if (key <= config_rows) {
+        typed = raw number(text, value_start, stop);
+        if (key == config_columns && (typed < 1i64 || typed > max_columns)) { pass "invalid columns"; }
+        if (key == config_rows && (typed < 1i64 || typed > max_rows)) { pass "invalid rows"; }
+    } else if (key == config_user_copy) {
+        if (raw matches(text, value_start, stop - value_start, "on")) { typed = 1i64; }
+        else if (!(raw matches(text, value_start, stop - value_start, "off"))) { pass "invalid user_copy"; }
+    } else {
+        typed = raw rgb_value(text, value_start, stop);
+        if (typed < 0i64) { pass "invalid color"; }
+    }
+    if (scan.apply) { config.values[key] = typed =>! int32; }
+    pass "";
+};
+
+pub func:parse_config = ConfigIssue(Config->:config, string:source, string:requested,
+                                   int64:max_columns, int64:max_rows) never fails {
+    if (source.len > config_file_cap) { pass raw issue("file too large", 0i64); }
+    Scan:scan = Scan{names: [0i32, 0i32, 0i32, 0i32], profiles: 0i64, seen: 0i64,
+                     apply: true, found: requested.len == 0i64};
+    int64:at = 0i64;
+    int64:line = 0i64;
+    while (at < source.len) decreases source.len - at {
+        line = line + 1i64;
+        int64:start = at;
+        while (at < source.len && source.ptr[at] != 10u8) decreases source.len - at {
+            at = at + 1i64;
+        }
+        int64:stop = at;
+        if (at < source.len) {
+            at = at + 1i64;
+            if (stop > start && source.ptr[stop - 1i64] == 13u8) { stop = stop - 1i64; }
+        }
+        if (stop - start > config_line_cap) { pass raw issue("line too long", line); }
+        int64:i = start;
+        while (i < stop) decreases stop - i {
+            uint8:c = source.ptr[i];
+            if ((c < 32u8 && c != 9u8) || c == 127u8) { pass raw issue("invalid byte", line); }
+            i = i + 1i64;
+        }
+        start = raw skip_spaces(source, start, stop);
+        stop = raw trim_right(source, start, stop);
+        if (start == stop || source.ptr[start] == 35u8) { continue; }
+        if (source.ptr[start] == 91u8) {
+            string:problem = raw section(@scan, source, start, stop, requested);
+            if (problem.len != 0i64) { pass raw issue(problem, line); }
+        } else {
+            string:problem = raw setting(config, @scan, source, start, stop, max_columns, max_rows);
+            if (problem.len != 0i64) { pass raw issue(problem, line); }
+        }
+    }
+    if (!scan.found) { pass raw issue("requested profile was not found", 0i64); }
+    pass raw issue("", 0i64);
+};

@@ -1,1 +1,11 @@
 .internal
+
+# The pinned Nitpick compiler bundle (npkc, npkrt.o, lib/, sdk/), staged locally; see README.
+pin/
+
+# Local build products, traces and tools.
+.local/
+__pycache__/
+
+# The oracle's reference package, fetched by work/astra-differential-oracle/vendor/fetch.sh.
+work/astra-differential-oracle/vendor/headless-5.5.0.tgz

@@ -1,0 +1,5 @@
+Emit IR       0.663 s
+-O0 backend   0.309 s
+-O2 backend   0.874 s
+{"group": "mixed", "seed": 1095980114, "streams_per_level": 100000, "counts": {"sgr": 116951, "cursor": 117431, "charset": 116473, "erase": 116197, "edit": 116696, "mode": 116473, "escape": 116659, "osc": 116415, "control": 116602, "text": 116802, "query": 116588, "scroll": 117259}, "utf8_splits": 6831, "seconds": 261.23}
+{"group": "ordered", "seed": 1364546137, "streams_per_level": 5000, "counts": {"mode": 25000, "query": 50000}, "utf8_splits": 0, "seconds": 12.59}

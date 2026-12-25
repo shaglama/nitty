@@ -1,0 +1,134 @@
+[
+ {
+  "name": "Duet A: APC longer than 64 bytes is swallowed through its ST",
+  "basis": "xterm 412 sos_table and xterm.js 5.5.0 SOS_PM_APC_STRING: string content is ignored to the terminator, never printed",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b_GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u001b\\Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet B: OSC 52 longer than 1024 bytes is swallowed through its BEL",
+  "basis": "xterm 412 and xterm.js 5.5.0 (OSC payload limit 10,000,000, over-limit payload is discarded, not printed)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b]52;c;QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\u0007Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet C: ESC restarts a malformed CSI",
+  "basis": "xterm 412 cigtable (ESC -> CASE_ESC) and xterm.js 5.5.0 anywhere rule (ESC -> ESCAPE)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b[1>\u001b[2CZ",
+  "rows": [
+   "··Z··"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   3,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet D: CAN cancels a malformed CSI",
+  "basis": "xterm 412 cigtable (CAN -> CASE_CAN) and xterm.js 5.5.0 anywhere rule (CAN -> GROUND)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b[1>\u0018Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet E: CR executes inside a malformed CSI",
+  "basis": "xterm 412 cigtable (CR -> CASE_CR) and xterm.js 5.5.0 CSI_IGNORE executes C0",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "AB\u001b[1>\r;mZ",
+  "rows": [
+   "ZB···"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet F: ZERO WIDTH SPACE takes no column",
+  "basis": "xterm 412 wcwidth.c (Cf and U+200B have width 0); DECISIONS 2026-11-29 calls the baseline xterm-compatible",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "hex": "61 e2 80 8b 62",
+  "rows": [
+   [
+    "a​",
+    "b",
+    "·",
+    "·",
+    "·"
+   ]
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   2,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ }
+]

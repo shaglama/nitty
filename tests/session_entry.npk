@@ -1,0 +1,78 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:session_entry;
+use "../src/session.npk".*;
+use "../pin/lib/nbridge.npk".*;
+use "../src/grid.npk".*;
+use "../src/replies.npk".*;
+
+async func:main = int32(cstring[]:argv) {
+    if (argv.len != 3i64) { exit 10i32; }
+    int64:ms = 0i64;
+    int64:at = 0i64;
+    if (argv[2i64].len > 5i64) { exit 20i32; }
+    while (at < argv[2i64].len) decreases argv[2i64].len - at {
+        uint8:digit = argv[2i64].ptr[at];
+        if (digit < 48u8 || digit > 57u8) { exit 20i32; }
+        ms = ms * 10i64 + (digit => int64) - 48i64;
+        at = at + 1i64;
+    }
+    Result<NIL>:done = await session_run(string_from_bytes(argv[1i64].ptr, argv[1i64].len),
+                                       ms * 1000000i64);
+    if (done.is_error) { exit (raw status_code(done.err)); }
+    exit 0i32;
+};
+
+func:status_code = int32(Error:e) never fails {
+    pick (e) {
+        (BadSeam) { pass 11i32; },
+        (BadSessionConfig) { pass 20i32; },
+        (ReplyOverflow) { pass 12i32; },
+        (OutputFailed) { pass 13i32; },
+        (EDriverDeadline) { pass 14i32; },
+        (EDriverFault) { pass 15i32; },
+        (EBridgePoisoned) { pass 16i32; },
+        (BadGeometry) { pass 17i32; },
+        (BadCellIndex) { pass 18i32; },
+        (EDriverProtocol) { pass 19i32; },
+        (*) { pass 99i32; }
+    }
+    pass 99i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadSessionConfig) { exit 20i32; },
+        (BadSeam) { exit 11i32; },
+        (ReplyOverflow) { exit 12i32; },
+        (OutputFailed) { exit 13i32; },
+        (EDriverDeadline) { exit 14i32; },
+        (EDriverFault) { exit 15i32; },
+        (EBridgePoisoned) { exit 16i32; },
+        (BadGeometry) { exit 17i32; },
+        (BadCellIndex) { exit 18i32; },
+        (EDriverProtocol) { exit 19i32; },
+        (EShmCreate) { exit 30i32; },
+        (EShmSeal) { exit 31i32; },
+        (EShmMap) { exit 32i32; },
+        (EDriverSpawn) { exit 33i32; },
+        (DeadlineExceeded) { exit 34i32; },
+        (Unreachable) { exit 35i32; },
+        (BadPath) { exit 36i32; },
+        (BadReplyCapacity) { exit 37i32; },
+        (ERingFull) { exit 38i32; },
+        (HeapOom) { exit 39i32; },
+        (HeapBadRequest) { exit 40i32; },
+        (WildLeak) { exit 41i32; },
+        (StackExhausted) { exit 42i32; },
+        (MachineFault) { exit 43i32; },
+        (DivByZero) { exit 44i32; },
+        (DivOverflow) { exit 45i32; },
+        (IntOverflow) { exit 46i32; },
+        (OutOfBounds) { exit 47i32; },
+        (ShiftRange) { exit 48i32; },
+        (LimitViolated) { exit 49i32; },
+        (DecreasesViolated) { exit 50i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

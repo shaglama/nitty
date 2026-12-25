@@ -1,0 +1,399 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:replay;
+use "../src/grid.npk".*;
+use "../src/parser.npk".*;
+use "../src/replies.npk".*;
+use "../src/width.npk".*;
+
+error:BadArguments;
+error:ReadInput;
+error:WriteSnapshot;
+error:GridInvariant;
+error:ParserInvariant;
+error:ReplyInvariant;
+
+func:decimal_arg = int64(cstring:text) {
+    if (text.len == 0i64 || text.len > 16i64) { fail BadArguments; }
+    int64:value = 0i64;
+    int64:i = 0i64;
+    while (i < text.len) decreases text.len - i {
+        uint8:digit = text.ptr[i];
+        if (digit < 48u8 || digit > 57u8) { fail BadArguments; }
+        value = value * 10i64 + ((digit => int64) - 48i64);
+        i = i + 1i64;
+    }
+    pass value;
+};
+
+func:output = NIL(string:text) {
+    int64:written = write(1i32 =>! fd, text.ptr, text.len) ?! WriteSnapshot;
+    if (written != text.len) { fail WriteSnapshot; }
+    pass NIL;
+};
+
+func:label = NIL(Parser->:p, bool:icon, int64:length) never fails {
+    int64:i = 0i64;
+    while (i < length) decreases length - i {
+        uint32:scalar = raw parser_label_scalar(p, icon, i);
+        discard(output(` &{scalar}`) ?! WriteSnapshot);
+        i = i + 1i64;
+    }
+    discard(output("\n") ?! WriteSnapshot);
+    pass NIL;
+};
+
+func:parser_snapshot = NIL(Parser->:p, Grid->:g) never fails {
+    discard(output(string_concat(`modes &{g.modes} rendition &{g.attributes}`, "\n")) ?! WriteSnapshot);
+    discard(output("title") ?! WriteSnapshot);
+    drop label(p, false, p.title_length);
+    discard(output("icon") ?! WriteSnapshot);
+    drop label(p, true, p.icon_length);
+    pass NIL;
+};
+
+func:snapshot = NIL(Grid->:g) never fails {
+    int64:pending = 0i64;
+    if (g.pending_wrap) { pending = 1i64; }
+    discard(output(string_concat(`&{g.row} &{g.column} &{pending} &{g.history}`, "\n")) ?! WriteSnapshot);
+
+    int64:row = 0i64 - g.history;
+    while (row < g.height) decreases g.height - row {
+        int64:col = 0i64;
+        while (col < g.width) decreases g.width - col {
+            Cell:c = grid_cell(g, row, col) ?! BadCellIndex;
+            string:scalars = `&{c.scalars[0i64]} &{c.scalars[1i64]} &{c.scalars[2i64]} &{c.scalars[3i64]}`;
+            string:style = ` &{c.count} &{c.attributes} &{c.span}`;
+            discard(output(string_concat(string_concat(scalars, style), "\n")) ?! WriteSnapshot);
+            col = col + 1i64;
+        }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+func:reply_snapshot = NIL(ReplyQueue->:q, int64:capacity) never fails {
+    discard(output("replies") ?! WriteSnapshot);
+    int64:remaining = q.count;
+    while (remaining > 0i64) decreases remaining {
+        int64:byte = raw reply_read(q);
+        if (byte < 0i64 || byte > 255i64) { !!! ReplyInvariant; }
+        discard(output(` &{byte}`) ?! WriteSnapshot);
+        remaining = remaining - 1i64;
+    }
+    if ((raw reply_read(q)) != -1i64 || q.count != 0i64 || !(raw reply_queue_valid(q, capacity))) {
+        !!! ReplyInvariant;
+    }
+    discard(output("\n") ?! WriteSnapshot);
+    pass NIL;
+};
+
+func:frame = NIL(Grid->:g) never fails {
+    int64:row = 0i64;
+    discard(output("frame\n") ?! WriteSnapshot);
+    while (row < g.height) decreases g.height - row {
+        Damage:damage = grid_read_damage(g, row) ?! BadCellIndex;
+        if (damage.changed) {
+            discard(output(string_concat(`&{damage.first} &{damage.stop}`, "\n")) ?! WriteSnapshot);
+        } else {
+            discard(output("-\n") ?! WriteSnapshot);
+        }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+// Each record holds an opcode and six little-endian words, biased by 2^31.
+func:word = int64(string:bytes, int64:at) never fails {
+    int64:value = (bytes.ptr[at] => int64)
+                 + (bytes.ptr[at + 1i64] => int64) * 256i64
+                 + (bytes.ptr[at + 2i64] => int64) * 65536i64
+                 + (bytes.ptr[at + 3i64] => int64) * 16777216i64;
+    pass (value - 2147483648i64);
+};
+
+func:replay_grid_op = NIL(Grid->:g, string:bytes, int64:at) never fails {
+    uint8:op = bytes.ptr[at];
+    int64:a = raw word(bytes, at + 1i64);
+    int64:b = raw word(bytes, at + 5i64);
+    pick (op => char8) {
+        ('p') {
+            if (a < 0i64 || a > 5i64) { !!! BadArguments; }
+            uint32[5]:cluster = [b =>! uint32, raw word(bytes, at + 9i64) =>! uint32,
+                                 raw word(bytes, at + 13i64) =>! uint32, raw word(bytes, at + 17i64) =>! uint32,
+                                 raw word(bytes, at + 21i64) =>! uint32];
+            drop grid_print_cluster(g, cluster[0i64...a]);
+        },
+        ('h') { drop grid_edit_chars(g, a, true); },
+        ('a') { drop grid_set_attributes(g, a =>! uint64); },
+        ('c') { drop grid_set_resize_policy(g, ResizePolicy.Clip); },
+        ('m') { drop grid_move(g, a, b); },
+        ('r') { drop grid_set_margins(g, a, b); },
+        ('i') { drop grid_lf(g); },
+        ('v') { drop grid_reverse_index(g); },
+        ('l') { drop grid_insert_lines(g, a); },
+        ('d') { drop grid_delete_lines(g, a); },
+        ('s') { drop grid_save_cursor(g); },
+        ('u') { drop grid_restore_cursor(g); },
+        ('k') { drop grid_erase_line(g, a); },
+        ('j') { drop grid_erase_display(g, a); },
+        ('f') { drop frame(g); },
+        ('w') {
+            uint8:width = raw width_of(a =>! uint32);
+            discard(output(string_concat(`width &{width}`, "\n")) ?! WriteSnapshot);
+        },
+        (*) { !!! BadArguments; }
+    }
+    pass NIL;
+};
+
+func:replay_ops = NIL(Grid->:g, Grid->:alt, Parser->:p, ReplyQueue->:q, string:bytes) never fails {
+    if (bytes.len % 25i64 != 0i64) { !!! BadArguments; }
+    int64:at = 0i64;
+    while (at < bytes.len) decreases bytes.len - at {
+        pick (bytes.ptr[at] => char8) {
+            ('z') { discard(grid_resize_pair(g, alt, raw word(bytes, at + 1i64), raw word(bytes, at + 5i64)) ?! BadGeometry); },
+            ('e') {
+                Result<NIL>:r = grid_resize_pair(g, alt, raw word(bytes, at + 1i64), raw word(bytes, at + 5i64));
+                if (r.is_error) {
+                    if (r.err != BadGeometry) { !!! GridInvariant; }
+                } else {
+                    !!! GridInvariant;
+                }
+            },
+            ('q') { drop feed(p, g, alt, q, "\x1b[18t\x1b[6n"); },
+            ('x') { drop feed(p, g, alt, q, "\x1b[?47h"); },
+            ('y') { drop feed(p, g, alt, q, "\x1b[?47l"); },
+            ('A') { drop feed(p, g, alt, q, "\x1b[?1049h"); },
+            ('B') { drop feed(p, g, alt, q, "\x1b[?1049l"); },
+            ('C') { drop feed(p, g, alt, q, "\x1b[?1047h"); },
+            ('D') { drop feed(p, g, alt, q, "\x1b[?1047l"); },
+            ('R') { drop feed(p, g, alt, q, "\x1b[?5h"); },
+            ('S') { drop feed(p, g, alt, q, "\x1b[?5l"); },
+            (*) {
+                if (p.alternate_active) { drop replay_grid_op(alt, bytes, at); }
+                else { drop replay_grid_op(g, bytes, at); }
+            }
+        }
+        drop check_pair(g, alt);
+        if (!(raw parser_valid(p))) { !!! ParserInvariant; }
+        if (!(raw reply_queue_valid(q, default_reply_capacity))) { !!! ReplyInvariant; }
+        at = at + 25i64;
+    }
+    pass NIL;
+};
+
+func:grid_metadata = NIL(Grid->:g) never fails {
+    discard(output(string_concat(`margins &{g.margin_top} &{g.margin_bottom}`, "\n")) ?! WriteSnapshot);
+    int64:row = 0i64 - g.history;
+    while (row < g.height) decreases g.height - row {
+        if (grid_wraps(g, row) ?! BadCellIndex) {
+            discard(output(string_concat(`wrap &{row}`, "\n")) ?! WriteSnapshot);
+        }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+func:check_cells = NIL(Grid->:g) never fails {
+    if (g.history > g.row_cap || g.history * g.width * #size_of<Cell> > g.byte_cap
+        || (grid_wraps(g, g.height - 1i64) ?! BadCellIndex)) { !!! GridInvariant; }
+    int64:row = 0i64 - g.history;
+    while (row < g.height) decreases g.height - row {
+        bool:needs_tail = false;
+        uint64:lead_attributes = 0u64;
+        int64:column = 0i64;
+        while (column < g.width) decreases g.width - column {
+            Cell:cell = grid_cell(g, row, column) ?! BadCellIndex;
+            if (cell.span > 2u8 || cell.count > 4u8 || needs_tail != (cell.span == 0u8)) {
+                !!! GridInvariant;
+            }
+            if (needs_tail && (cell.count != 0u8 || cell.attributes != lead_attributes)) {
+                !!! GridInvariant;
+            }
+            needs_tail = (cell.span == 2u8);
+            if (needs_tail) {
+                if (cell.count == 0u8) { !!! GridInvariant; }
+                lead_attributes = cell.attributes;
+            }
+            column = column + 1i64;
+        }
+        if (needs_tail) { !!! GridInvariant; }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+func:check_pair = NIL(Grid->:g, Grid->:alt) never fails {
+    if (!(raw grid_valid(g)) || !(raw grid_valid(alt)) || alt.history_cap != 0i64
+        || alt.history != 0i64 || alt.row_cap != 0i64 || alt.byte_cap != 0i64
+        || alt.width != g.width || alt.height != g.height
+        || ((g.modes ^ alt.modes) & 249u8) != 0u8) { !!! GridInvariant; }
+    drop check_cells(g);
+    drop check_cells(alt);
+    pass NIL;
+};
+
+func:screen_snapshot = NIL(Parser->:p, Grid->:g, bool:metadata, bool:parser_state) never fails {
+    if (parser_state) { drop parser_snapshot(p, g); }
+    if (metadata) { drop grid_metadata(g); }
+    drop snapshot(g);
+    pass NIL;
+};
+
+func:pair_snapshot = NIL(Parser->:p, Grid->:g, Grid->:alt) never fails {
+    if (p.alternate_active) { discard(output("active alternate\n") ?! WriteSnapshot); }
+    else { discard(output("active primary\n") ?! WriteSnapshot); }
+    drop screen_snapshot(p, g, true, true);
+    drop screen_snapshot(p, alt, true, true);
+    pass NIL;
+};
+
+func:run_grid = NIL(cstring[]:argv, bool:both) never fails {
+    if (argv.len < 7i64) { !!! BadArguments; }
+    int64:width = decimal_arg(argv[2i64]) ?! BadArguments;
+    int64:height = decimal_arg(argv[3i64]) ?! BadArguments;
+    int64:row_cap = decimal_arg(argv[4i64]) ?! BadArguments;
+    int64:byte_cap = decimal_arg(argv[5i64]) ?! BadArguments;
+    Grid:g = grid_new_capped(width, height, row_cap, byte_cap) ?! BadGeometry;
+    Grid:alt = raw grid_new_alternate(@g);
+    Parser:p = raw parser_new();
+    ReplyQueue:q = reply_queue_new(default_reply_capacity) ?! BadReplyCapacity;
+    int64:i = 6i64;
+    while (i < argv.len) decreases argv.len - i {
+        string:bytes = read_file(argv[i]) ?! ReadInput;
+        drop replay_ops(@g, @alt, @p, @q, bytes);
+        i = i + 1i64;
+    }
+    if (both) { drop pair_snapshot(@p, @g, @alt); }
+    else if (p.alternate_active) { drop screen_snapshot(@p, @alt, true, false); }
+    else { drop screen_snapshot(@p, @g, true, false); }
+    drop reply_snapshot(@q, default_reply_capacity);
+    pass NIL;
+};
+
+func:expect_reply_bytes = NIL(ReplyQueue->:q, string:expected) never fails {
+    int64:i = 0i64;
+    while (i < expected.len) decreases expected.len - i {
+        if ((raw reply_read(q)) != (expected.ptr[i] => int64)) { !!! ReplyInvariant; }
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+func:run_reply_ring = NIL() never fails {
+    int64:capacity = 10i64;
+    Grid:g = grid_new(4i64, 2i64, 0i64) ?! BadGeometry;
+    Grid:alt = raw grid_new_alternate(@g);
+    Parser:p = raw parser_new();
+    ReplyQueue:q = reply_queue_new(capacity) ?! BadReplyCapacity;
+    drop feed(@p, @g, @alt, @q, "\x1b[6n");
+    // Leave the end of CPR queued. The private reply starts at slot 6 and wraps.
+    drop expect_reply_bytes(@q, "\x1b[1;");
+    drop feed(@p, @g, @alt, @q, "\x1b[?6n\x1b[5n");
+    if (!(raw reply_queue_valid(@q, capacity)) || q.count != 9i64 || q.dropped != 1u64) {
+        !!! ReplyInvariant;
+    }
+    drop expect_reply_bytes(@q, "1R\x1b[?1;1R");
+    if ((raw reply_read(@q)) != -1i64 || q.count != 0i64) { !!! ReplyInvariant; }
+    pass NIL;
+};
+
+func:run = NIL(cstring[]:argv) never fails {
+    if (argv.len == 2i64 && argv[1i64].len == 1i64 && argv[1i64].ptr[0i64] == 114u8) {
+        drop run_reply_ring();
+        pass NIL;
+    }
+    // Single path: fuzz mode compares both grids. With geometry: each path is one chunk.
+    bool:golden = argv.len != 2i64;
+    int64:width = 11i64;
+    int64:height = 3i64;
+    int64:history_cap = 2i64;
+    int64:i = 1i64;
+    bool:parser_state = false;
+    bool:reply_test = false;
+    int64:reply_capacity = default_reply_capacity;
+    if (golden) {
+        if (argv.len < 5i64) { !!! BadArguments; }
+        if (argv[1i64].len == 1i64 && argv[1i64].ptr[0i64] == 103u8) {
+            drop run_grid(argv, false);
+            pass NIL;
+        }
+        if (argv[1i64].len == 1i64 && argv[1i64].ptr[0i64] == 71u8) {
+            drop run_grid(argv, true);
+            pass NIL;
+        }
+        if (argv[1i64].len == 1i64 && argv[1i64].ptr[0i64] == 112u8) {
+            if (argv.len < 6i64) { !!! BadArguments; }
+            parser_state = true;
+            i = i + 1i64;
+        }
+        if (argv[1i64].len == 1i64 && argv[1i64].ptr[0i64] == 113u8) {
+            if (argv.len < 7i64) { !!! BadArguments; }
+            reply_test = true;
+            parser_state = true;
+            reply_capacity = decimal_arg(argv[2i64]) ?! BadArguments;
+            i = i + 2i64;
+        }
+        width = decimal_arg(argv[i]) ?! BadArguments;
+        height = decimal_arg(argv[i + 1i64]) ?! BadArguments;
+        history_cap = decimal_arg(argv[i + 2i64]) ?! BadArguments;
+        i = i + 3i64;
+    }
+    Grid:g = grid_new(width, height, history_cap) ?! BadGeometry;
+    Grid:alt = raw grid_new_alternate(@g);
+    Parser:p = raw parser_new();
+    ReplyQueue:q = reply_queue_new(reply_capacity) ?! BadReplyCapacity;
+    while (i < argv.len) decreases argv.len - i {
+        // Byte path: nio_read_text would rewrite CR and CRLF.
+        string:bytes = read_file(argv[i]) ?! ReadInput;
+        drop feed(@p, @g, @alt, @q, bytes);
+        drop check_pair(@g, @alt);
+        if (!(raw parser_valid(@p))) { !!! ParserInvariant; }
+        if (!(raw reply_queue_valid(@q, reply_capacity))) { !!! ReplyInvariant; }
+        i = i + 1i64;
+    }
+    if (golden) {
+        if (p.alternate_active) { drop screen_snapshot(@p, @alt, parser_state, parser_state); }
+        else { drop screen_snapshot(@p, @g, parser_state, parser_state); }
+    } else {
+        drop pair_snapshot(@p, @g, @alt);
+    }
+    drop reply_snapshot(@q, reply_capacity);
+    if (reply_test) { discard(output(string_concat(`reply drops &{q.dropped}`, "\n")) ?! WriteSnapshot); }
+    pass NIL;
+};
+
+func:main = int32(cstring[]:argv) {
+    drop run(argv);
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadArguments)      { exit 10i32; },
+        (BadGeometry)       { exit 11i32; },
+        (BadCellIndex)      { exit 12i32; },
+        (ReadInput)         { exit 13i32; },
+        (WriteSnapshot)     { exit 14i32; },
+        (GridInvariant)     { exit 15i32; },
+        (ParserInvariant)   { exit 16i32; },
+        (ReplyInvariant)    { exit 17i32; },
+        (BadReplyCapacity)  { exit 18i32; },
+        (DivByZero)         { exit 20i32; },
+        (DivOverflow)       { exit 21i32; },
+        (IntOverflow)       { exit 22i32; },
+        (OutOfBounds)       { exit 23i32; },
+        (LimitViolated)     { exit 24i32; },
+        (DecreasesViolated) { exit 25i32; },
+        (DeadlineExceeded)  { exit 26i32; },
+        (ShiftRange)        { exit 27i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};

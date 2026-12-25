@@ -1,0 +1,308 @@
+[
+  {
+    "name": "partial-index-and-reverse-index",
+    "size": [3, 5, 4, 9999],
+    "ops": [["p","A"],["m",1,0],["p","B"],["m",2,0],["p","C"],["m",3,0],["p","D"],["m",4,0],["p","E"],
+            ["r",1,3],["f"],["m",3,1],["i"],["f"],["m",1,1],["v"],["f"]],
+    "frames": [[[0,3],[0,3],[0,3],[0,3],[0,3]], [null,[0,3],[0,3],[0,3],null], [null,[0,3],[0,3],[0,3],null]],
+    "cursor": [1,1,false], "margins": [1,3], "history": [], "rows": ["A··","···","C··","D··","E··"], "wraps": [], "replies": []
+  },
+  {
+    "name": "scrolling a partial region preserves existing history",
+    "basis": "research/08 Alacritty v0.15.1 scroll_in_region_up_preserves_history coverage, Nitty-authored grid-ring equivalent under research/11",
+    "size": [2, 3, 2, 9999],
+    "ops": [["p","A"],["m",1,0],["p","B"],["m",2,0],["p","C"],["m",2,0],["i"],
+            ["p","D"],["r",1,2],["m",2,0],["i"]],
+    "cursor": [2,0,false], "margins": [1,2], "history": ["A·"], "rows": ["B·","D·","··"], "wraps": [], "replies": []
+  },
+  {
+    "name": "insert-delete-lines-and-clamp-count",
+    "size": [2, 5, 3, 9999],
+    "ops": [["p","A"],["m",1,0],["p","B"],["m",2,0],["p","C"],["m",3,0],["p","D"],["m",4,0],["p","E"],
+            ["r",1,3],["m",0,1],["l",9],["d",9],["m",2,1],["l",0],["m",1,1],["d",1],["m",3,1],["l",2147483647]],
+    "cursor": [3,0,false], "margins": [1,3], "history": [], "rows": ["A·","··","C·","··","E·"], "wraps": [], "replies": []
+  },
+  {
+    "name": "save-wrap-and-restore-across-scroll",
+    "size": [2, 2, 4, 9999],
+    "ops": [["p","a"],["p","b"],["s"],["m",1,0],["p","X"],["i"],["u"],["p","c"]],
+    "cursor": [1,1,false], "margins": [0,1], "history": ["ab"], "rows": ["X·","c·"], "wraps": [0], "replies": []
+  },
+  {
+    "name": "byte-cap-evicts-oldest",
+    "size": [2, 2, 4, 129],
+    "ops": [["p","a"],["m",1,0],["p","b"],["m",1,0],["i"],["p","c"],["m",1,0],["i"],["p","d"],
+            ["m",1,0],["i"],["p","e"]],
+    "cursor": [1,1,false], "margins": [0,1], "history": ["b·","c·"], "rows": ["d·","e·"], "wraps": [], "replies": []
+  },
+  {
+    "name": "sub-row-byte-cap",
+    "size": [2, 1, 4, 63],
+    "ops": [["p","a"],["p","b"],["p","c"]],
+    "cursor": [0,1,false], "margins": [0,0], "history": [], "rows": ["c·"], "wraps": [], "replies": []
+  },
+  {
+    "name": "exact-byte-cap-and-history-reuse",
+    "size": [2, 1, 4, 64],
+    "ops": [["p","a"],["p","b"],["p","c"],["j",3],["p","d"],["p","e"]],
+    "cursor": [0,1,false], "margins": [0,0], "history": ["cd"], "rows": ["e·"], "wraps": [-1], "replies": []
+  },
+  {
+    "name": "row-cap-and-wrap-through-ring",
+    "size": [2, 2, 1, 9999],
+    "ops": [["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["p","f"],["p","g"]],
+    "cursor": [1,1,false], "margins": [0,1], "history": ["cd"], "rows": ["ef","g·"], "wraps": [-1,0], "replies": []
+  },
+  {
+    "name": "partial-wrap-cut-by-reverse-index",
+    "size": [2, 4, 2, 9999],
+    "ops": [["r",1,2],["m",1,0],["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["m",1,0],["v"]],
+    "cursor": [1,0,false], "margins": [1,2], "history": [], "rows": ["··","··","cd","··"], "wraps": [], "replies": []
+  },
+  {
+    "name": "full-row-erase-breaks-wrap",
+    "size": [2, 3, 2, 9999],
+    "ops": [["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["m",1,0],["k",2]],
+    "cursor": [1,0,false], "margins": [0,2], "history": [], "rows": ["ab","··","e·"], "wraps": [], "replies": []
+  },
+  {
+    "name": "explicit-index-breaks-old-wrap-link",
+    "size": [2, 3, 0, 0],
+    "ops": [["p","a"],["p","b"],["p","c"],["m",0,1],["i"]],
+    "cursor": [1,1,false], "margins": [0,2], "history": [], "rows": ["ab","c·","··"], "wraps": [], "replies": []
+  },
+  {
+    "name": "disjoint-damage-interval-and-frame-reset",
+    "size": [5, 2, 2, 9999],
+    "ops": [["f"],["m",0,1],["p","a"],["m",0,3],["p","b"],["f"],["f"],["m",1,0],["i"],["f"],["f"]],
+    "frames": [[[0,5],[0,5]], [[1,4],null], [null,null], [[0,5],[0,5]], [null,null]],
+    "cursor": [1,0,false], "margins": [0,1], "history": ["·a·b·"], "rows": ["·····","·····"], "wraps": [], "replies": []
+  },
+  {
+    "name": "wide-middle-and-following-text",
+    "size": [5, 2, 0, 0],
+    "ops": [["p","a"],["p","界"],["p","b"]],
+    "cursor": [0,4,false], "margins": [0,1], "history": [], "rows": ["a界›b·","·····"], "wraps": [], "replies": []
+  },
+  {
+    "name": "wide-at-last-column-clears-old-cell",
+    "size": [3, 2, 0, 0],
+    "ops": [["m",0,2],["p","a"],["m",0,2],["p","界"],["p","b"]],
+    "cursor": [1,2,true], "margins": [0,1], "history": [], "rows": ["···","界›b"], "wraps": [0], "replies": []
+  },
+  {
+    "name": "wide-on-one-column",
+    "size": [1, 2, 1, 9999],
+    "ops": [["p","a"],["p","界"],["p","b"]],
+    "cursor": [1,0,true], "margins": [0,1], "history": [], "rows": ["a","b"], "wraps": [0], "replies": []
+  },
+  {
+    "name": "erase-and-overwrite-repair-wide-spans",
+    "size": [5, 2, 0, 0],
+    "ops": [["p","界"],["p","界"],["m",0,1],["f"],["p","a"],["f"],["m",0,3],["k",0],["f"]],
+    "frames": [[[0,5],[0,5]], [[0,2],null], [[2,5],null]],
+    "cursor": [0,3,false], "margins": [0,1], "history": [], "rows": ["·a···","·····"], "wraps": [], "replies": []
+  },
+  {
+    "name": "inline-clusters",
+    "size": [4, 1, 0, 0],
+    "ops": [["p","á̂"],["p","b́̂̃̄"]],
+    "cursor": [0,2,false], "margins": [0,0], "history": [], "rows": [["á̂","b́̂̃","·","·"]], "wraps": [], "replies": []
+  },
+  {
+    "name": "split-combining-clusters-and-wide-cluster",
+    "size": [3, 1, 0, 0],
+    "ops": [["p","a"],["p","́"],["p","̂"],["p","界"],["f"],["p","̃"],["f"]],
+    "frames": [[[0,3]], [[1,3]]],
+    "cursor": [0,2,true], "margins": [0,0], "history": [], "rows": [["á̂","界̃","›"]], "wraps": [], "replies": []
+  },
+  {
+    "name": "orphan-combining-at-column-zero-and-after-blank",
+    "size": [4, 1, 0, 0],
+    "ops": [["p","́̂"],["m",0,2],["p","̃"],["p","a"]],
+    "cursor": [0,3,true], "margins": [0,0], "history": [], "rows": [["́̂","·","̃","a"]], "wraps": [], "replies": []
+  },
+  {
+    "name": "erase-display-saved-lines-and-viewport",
+    "size": [2, 2, 3, 9999],
+    "ops": [["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["p","f"],["j",3],["m",1,0],["j",1]],
+    "cursor": [1,0,false], "margins": [0,1], "history": [], "rows": ["··","·f"], "wraps": [], "replies": []
+  },
+  {
+    "name": "erase-display-below-and-erase-line-left",
+    "size": [3, 3, 0, 0],
+    "ops": [["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["p","f"],["p","g"],["p","h"],
+            ["m",1,1],["j",0],["m",0,1],["k",1]],
+    "cursor": [0,1,false], "margins": [0,2], "history": [], "rows": ["··c","d··","···"], "wraps": [0], "replies": []
+  },
+  {
+    "name": "erase-display-all-and-ignore-unknown-mode",
+    "size": [2, 2, 1, 9999],
+    "ops": [["p","a"],["p","b"],["p","c"],["p","d"],["p","e"],["m",1,0],["j",2],["p","f"],["j",9],["k",3]],
+    "cursor": [1,1,false], "margins": [0,1], "history": ["ab"], "rows": ["··","f·"], "wraps": [], "replies": []
+  },
+  {
+    "name": "clamp-and-ignore-inverted-region",
+    "size": [3, 4, 2, 9999],
+    "ops": [["m",-2147483648,2147483647],["p","a"],["r",1,2],["m",3,0],["r",2147483647,-2147483648],["i"],
+            ["p","b"],["m",0,0],["v"],["p","c"]],
+    "cursor": [0,1,false], "margins": [1,2], "history": [], "rows": ["c·a","···","···","b··"], "wraps": [], "replies": []
+  },
+  {
+    "name": "unicode-width-boundaries-and-precedence",
+    "size": [1, 1, 0, 0],
+    "ops": [["w",0],["w",767],["w",768],["w",879],["w",880],["w",4351],["w",4352],["w",4447],["w",4448],
+            ["w",12330],["w",161],["w",131072],["w",1114111]],
+    "widths": [1,1,0,0,1,1,2,2,1,0,1,2,1],
+    "cursor": [0,0,false], "margins": [0,0], "history": [], "rows": ["·"], "wraps": [], "replies": []
+  },
+  {"name": "resize-widen-rejoins-and-resolves-pending", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["z", 6, 2]],
+    "after": [6, 2], "cursor": [0, 5, true], "margins": [0, 1], "history": [], "rows": ["abcdef", "······"], "wraps": [], "replies": []},
+  {"name": "resize-widen-pending-becomes-insertion-column", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["z", 5, 2], ["p", "d"]],
+    "after": [5, 2], "cursor": [0, 4, false], "margins": [0, 1], "history": [], "rows": ["abcd·", "·····"], "wraps": [], "replies": []},
+  {"name": "resize-narrow-spills-and-maintains-pending", "size": [4, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["z", 2, 2]],
+    "after": [2, 2], "cursor": [1, 1, true], "margins": [0, 1], "history": ["ab"], "rows": ["cd", "ef"], "wraps": [-1, 0], "replies": []},
+  {"name": "resize-shrink-rows", "size": [2, 3, 4, 9999],
+    "ops": [["p", "a"], ["m", 1, 0], ["p", "b"], ["m", 2, 0], ["p", "c"], ["z", 2, 2]],
+    "after": [2, 2], "cursor": [1, 1, false], "margins": [0, 1], "history": ["a·"], "rows": ["b·", "c·"], "wraps": [], "replies": []},
+  {"name": "resize-grow-pulls-history", "size": [2, 2, 4, 9999],
+    "ops": [["p", "a"], ["m", 1, 0], ["p", "b"], ["i"], ["m", 1, 0], ["p", "c"], ["z", 2, 3]],
+    "after": [2, 3], "cursor": [2, 1, false], "margins": [0, 2], "history": [], "rows": ["a·", "b·", "c·"], "wraps": [], "replies": []},
+  {"name": "resize-round-trip-with-retained-history", "size": [4, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["z", 2, 2], ["z", 4, 2]],
+    "after": [4, 2], "cursor": [1, 2, false], "margins": [0, 1], "history": [], "rows": ["abcd", "ef··"], "wraps": [0], "replies": []},
+  {"name": "resize-round-trip-after-byte-eviction", "size": [4, 2, 4, 100],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["p", "g"], ["p", "h"], ["z", 2, 2], ["z", 4, 2]],
+    "after": [4, 2], "cursor": [1, 2, false], "margins": [0, 1], "history": [], "rows": ["cdef", "gh··"], "wraps": [0], "replies": []},
+  {"name": "resize-narrow-wide-cluster-moves-whole", "size": [5, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "界́"], ["p", "c"], ["z", 3, 2]],
+    "after": [3, 2], "cursor": [1, 2, true], "margins": [0, 1], "history": [], "rows": ["ab·", ["界́", "›", "c"]], "wraps": [0], "replies": []},
+  {"name": "resize-widen-reclaims-wide-spacer", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "界"], ["p", "c"], ["z", 5, 2]],
+    "after": [5, 2], "cursor": [0, 4, true], "margins": [0, 1], "history": [], "rows": ["ab界›c", "·····"], "wraps": [], "replies": []},
+  {"name": "resize-wide-spacer-can-be-written", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "界"], ["m", 0, 2], ["p", " "], ["z", 5, 2]],
+    "after": [5, 2], "cursor": [0, 3, false], "margins": [0, 1], "history": [], "rows": ["ab 界›", "·····"], "wraps": [], "replies": []},
+  {"name": "resize-one-column-drops-wide-glyphs", "size": [4, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "界"], ["p", "b"], ["z", 1, 2], ["z", 4, 2]],
+    "after": [4, 2], "cursor": [0, 2, false], "margins": [0, 1], "history": [], "rows": ["ab··", "····"], "wraps": [], "replies": []},
+  {"name": "resize-resets-region-and-clamps-saved-cursor", "size": [4, 4, 4, 9999],
+    "ops": [["r", 1, 2], ["m", 3, 3], ["p", "X"], ["s"], ["m", 0, 0], ["z", 2, 2], ["u"], ["p", "Y"]],
+    "after": [2, 2], "cursor": [1, 1, true], "margins": [0, 1], "history": [], "rows": ["··", "·Y"], "wraps": [], "replies": []},
+  {"name": "resize-fully-damages-new-viewport", "size": [2, 2, 0, 0],
+    "ops": [["f"], ["z", 3, 3], ["f"], ["f"]],
+    "after": [3, 3], "cursor": [0, 0, false], "margins": [0, 2], "history": [], "rows": ["···", "···", "···"], "wraps": [], "replies": [], "frames": [[[0, 2], [0, 2]], [[0, 3], [0, 3], [0, 3]], [null, null, null]]},
+  {"name": "resize-keeps-cursor-content-visible", "size": [4, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["p", "g"], ["p", "h"], ["m", 0, 2], ["z", 2, 2]],
+    "after": [2, 2], "cursor": [0, 0, false], "margins": [0, 1], "history": ["ab"], "rows": ["cd", "ef"], "wraps": [-1, 0], "replies": []},
+  {"name": "resize-clipping-keeps-row-boundaries-and-drops-split-wide", "size": [5, 2, 0, 0],
+    "ops": [["p", "a"], ["p", "b"], ["p", "界"], ["p", "c"], ["p", "d"], ["c"], ["z", 3, 2], ["z", 5, 2]],
+    "after": [5, 2], "cursor": [1, 1, false], "margins": [0, 1], "history": [], "rows": ["ab···", "d····"], "wraps": [], "replies": []},
+  {"name": "resize-preserves-cell-style-and-parser-reports-new-geometry", "size": [3, 2, 4, 9999],
+    "ops": [["a", 1], ["p", "a"], ["p", "b"], ["p", "界"], ["z", 4, 2], ["q"]],
+    "after": [4, 2], "cursor": [0, 3, true], "margins": [0, 1], "history": [], "rows": ["ab界›", "····"],
+    "styles": [[0, 0, 1, 0, 0], [0, 1, 1, 0, 0], [0, 2, 1, 0, 0], [0, 3, 1, 0, 0]],
+    "wraps": [], "replies": "\u001b[8;2;4t\u001b[1;4R"},
+  {"name": "resize-same-geometry-refreshes-without-moving-content", "size": [2, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["m", 0, 1], ["f"], ["z", 2, 2], ["f"]],
+    "after": [2, 2], "cursor": [0, 1, false], "margins": [0, 1], "history": ["ab"], "rows": ["cd", "e·"],
+    "frames": [[[0, 2], [0, 2]], [[0, 2], [0, 2]]], "wraps": [-1, 0], "replies": []},
+  {"name": "resize-rejects-invalid-geometry-without-changing-the-grid", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["f"], ["e", 0, 1], ["e", 1, 513], ["e", 2147483647, -2147483648], ["f"]],
+    "after": [3, 2], "cursor": [0, 1, false], "margins": [0, 1], "history": [], "rows": ["a··", "···"],
+    "frames": [[[0, 3], [0, 3]], [null, null]], "wraps": [], "replies": []},
+  {"name": "resize-clip-widen-keeps-the-insertion-point-after-a-full-row", "size": [2, 2, 0, 0],
+    "ops": [["p", "a"], ["p", "b"], ["c"], ["z", 3, 2], ["p", "c"]],
+    "after": [3, 2], "cursor": [0, 2, true], "margins": [0, 1], "history": [], "rows": ["abc", "···"],
+    "wraps": [], "replies": []},
+  {"name": "resize-preserves-a-glyph-shifted-into-the-old-wide-spacer", "size": [3, 2, 4, 9999],
+    "ops": [["p", "a"], ["p", "b"], ["p", "界"], ["m", 0, 0], ["h", 1], ["z", 5, 2]],
+    "after": [5, 2], "cursor": [0, 0, false], "margins": [0, 1], "history": [],
+    "rows": ["·ab界›", "·····"], "wraps": [], "replies": []},
+  {
+    "name": "alternate-resize-clipping-keeps-row-boundaries-and-drops-split-wide",
+    "size": [5, 2, 8, 4096],
+    "ops": [["x"], ["p", "a"], ["p", "b"], ["p", "界"], ["p", "c"], ["p", "d"], ["z", 3, 2], ["z", 5, 2]],
+    "after": [5, 2],
+    "cursor": [1, 1, false],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["ab···", "d····"],
+    "wraps": [],
+    "replies": []
+  },
+  {
+    "name": "alternate-resize-clip-widen-keeps-the-insertion-point-after-a-full-row",
+    "size": [2, 2, 8, 4096],
+    "ops": [["x"], ["p", "a"], ["p", "b"], ["z", 3, 2], ["p", "c"]],
+    "after": [3, 2],
+    "cursor": [0, 2, true],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["abc", "···"],
+    "wraps": [],
+    "replies": []
+  },
+  {
+    "name": "alternate-resize-clips-height-and-resizes-primary-inactive",
+    "size": [4, 3, 4, 4096],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["A"], ["p", "X"], ["m", 2, 0], ["p", "Y"], ["z", 6, 2], ["q"], ["y"], ["q"]],
+    "after": [6, 2],
+    "cursor": [0, 5, true],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["abcdef", "······"],
+    "wraps": [],
+    "replies": "\u001b[8;2;6t\u001b[2;2R\u001b[8;2;6t\u001b[1;6R"
+  },
+  {
+    "name": "alternate-and-primary-activation-invalidate-viewport",
+    "size": [3, 2, 4, 4096],
+    "ops": [["f"], ["f"], ["x"], ["f"], ["f"], ["y"], ["f"]],
+    "cursor": [0, 0, false],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["···", "···"],
+    "wraps": [],
+    "replies": [],
+    "frames": [[[0, 3], [0, 3]], [null, null], [[0, 3], [0, 3]], [null, null], [[0, 3], [0, 3]]]
+  },
+  {
+    "name": "reverse-video-change-invalidates-viewport-without-rewriting-cells",
+    "size": [3, 2, 4, 4096],
+    "ops": [["p", "P"], ["f"], ["f"], ["R"], ["f"], ["R"], ["f"], ["S"], ["f"]],
+    "cursor": [0, 1, false],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["P··", "···"],
+    "wraps": [],
+    "replies": [],
+    "frames": [[[0, 3], [0, 3]], [null, null], [[0, 3], [0, 3]], [null, null], [[0, 3], [0, 3]]]
+  },
+  {
+    "name": "1049 exit uses the primary cursor remapped by reflow",
+    "size": [4, 2, 3, 4096],
+    "ops": [["p", "a"], ["p", "b"], ["p", "c"], ["p", "d"], ["p", "e"], ["p", "f"], ["A"], ["p", "X"], ["z", 6, 2], ["B"], ["q"]],
+    "after": [6, 2],
+    "cursor": [0, 5, true],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["abcdef", "······"],
+    "wraps": [],
+    "replies": "\u001b[8;2;6t\u001b[1;6R"
+  },
+  {
+    "name": "invalid paired resize leaves both grids unchanged",
+    "size": [3, 2, 4, 4096],
+    "ops": [["p", "P"], ["x"], ["p", "A"], ["e", 4, 513], ["q"], ["y"], ["q"], ["x"]],
+    "cursor": [0, 1, false],
+    "margins": [0, 1],
+    "history": [],
+    "rows": ["A··", "···"],
+    "wraps": [],
+    "replies": "\u001b[8;2;3t\u001b[1;2R\u001b[8;2;3t\u001b[1;2R"
+  }
+]

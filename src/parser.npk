@@ -1,0 +1,871 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta). Findings by Duet (Claude), PR #21.
+mod:parser;
+use "./grid.npk".*;
+use "./replies.npk".*;
+
+enum:State = { Ground; Escape; Csi; Osc; OscEscape; String; StringEscape; };
+
+fixed int64:csi_fields = 32i64;
+fixed int64:osc_soft = 1000i64;
+pub fixed uint32:default_foreground = 0c0c0c0hexu32;
+pub fixed uint32:default_background = 0u32;
+// Default tab stops at columns 0, 8, ..., 504, shared by both screens.
+fixed uint64:default_tabs = 0101010101010101hexu64;
+
+// An OSC is staged in the first bank. A complete OSC can publish it into
+// the title bank, the icon bank, or both. Old values survive a dropped OSC.
+fixed int64:title_bank = 1000i64;
+fixed int64:icon_bank = 2000i64;
+fixed int64:stack_depth = 4i64;
+fixed int64:saved_labels = 2i64 * stack_depth;
+fixed int64:stack_scalars = saved_labels * osc_soft;
+
+struct:SavedTitles = {
+    List<uint32>:scalars;
+    int32[8]:lengths;
+    uint8[2]:next;
+    uint8[2]:depth;
+    bool:has_window_title;
+    bool:report_focus;
+};
+
+pub fixed int64:parser_title_focus_bytes = stack_scalars * 4i64 + #size_of<SavedTitles>;
+
+pub struct:Parser = {
+    hidden State:state;
+    hidden int64:osc_bytes;
+    hidden uint64[8]:tabs;
+    hidden Cell:preceding;
+    hidden bool:dropping;
+    hidden uint8:intermediate;
+    hidden bool:private_csi;
+    hidden List<int64>:params;
+    hidden int64:param_count;
+    hidden uint32:subparams;
+    hidden List<uint32>:labels;
+    hidden SavedTitles:saved_titles;
+    hidden int64:osc_command;
+    hidden bool:osc_payload;
+    hidden int64:osc_length;
+    sealed int64:title_length;
+    sealed int64:icon_length;
+    hidden uint32:utf_value;
+    hidden uint32:utf_min;
+    hidden int64:utf_remaining;
+    sealed bool:alternate_active;
+};
+
+pub func:parser_new = Parser() never fails {
+    List<int64>:params = raw list_init::<int64>(csi_fields);
+    int64:i = 0i64;
+    while (i < csi_fields) decreases csi_fields - i {
+        drop list_push(@params, -1i64);
+        i = i + 1i64;
+    }
+    int64:slots = icon_bank + osc_soft;
+    List<uint32>:labels = raw list_init::<uint32>(slots);
+    i = 0i64;
+    while (i < slots) decreases slots - i {
+        drop list_push(@labels, 0u32);
+        i = i + 1i64;
+    }
+    pass Parser{ state: State.Ground, osc_bytes: 0i64, dropping: false,
+                 tabs: [default_tabs, default_tabs, default_tabs, default_tabs,
+                        default_tabs, default_tabs, default_tabs, default_tabs],
+                 preceding: Cell{ attributes: 0u64, scalars: [0u32, 0u32, 0u32, 0u32],
+                                  count: 0u8, span: 1u8 },
+                 intermediate: 0u8, private_csi: false, params: move(params),
+                 param_count: 1i64, subparams: 0u32, labels: move(labels), osc_command: -1i64,
+                 saved_titles: SavedTitles{ scalars: raw list_init::<uint32>(stack_scalars),
+                     lengths: [0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32],
+                     next: [0u8, 0u8], depth: [0u8, 0u8],
+                     has_window_title: false, report_focus: false },
+                 osc_payload: false, osc_length: 0i64, title_length: 0i64, icon_length: 0i64,
+                 utf_value: 0u32, utf_min: 0u32, utf_remaining: 0i64, alternate_active: false };
+};
+
+pub func:parser_has_window_title = bool(Parser->:p) never fails {
+    pass p.saved_titles.has_window_title;
+};
+
+pub func:parser_reports_focus = bool(Parser->:p) never fails {
+    pass p.saved_titles.report_focus;
+};
+
+pub func:parser_label_scalar = uint32(Parser->:p, bool:icon, int64:at) never fails {
+    if (at < 0i64) { pass 0u32; }
+    if (icon) {
+        if (at < p.icon_length) { pass p.labels[icon_bank + at]; }
+    } else if (at < p.title_length) {
+        pass p.labels[title_bank + at];
+    }
+    pass 0u32;
+};
+
+pub func:parser_valid = bool(Parser->:p) never fails {
+    pass (p.osc_bytes >= 0i64 && p.osc_bytes <= osc_soft + 1i64
+          && p.preceding.count <= 4u8
+          && (p.state != State.Csi || p.intermediate == 0u8
+              || p.intermediate == 33u8 || p.intermediate == 36u8)
+          && p.params.count == csi_fields && p.param_count >= 1i64 && p.param_count <= csi_fields
+          && p.params[p.param_count - 1i64] >= -1i64 && p.params[p.param_count - 1i64] <= 65535i64
+          && p.labels.count == icon_bank + osc_soft
+          && p.saved_titles.scalars.cap == stack_scalars
+          && (p.saved_titles.scalars.count == 0i64 || p.saved_titles.scalars.count == stack_scalars)
+          && p.saved_titles.next[0i64] < 4u8 && p.saved_titles.next[1i64] < 4u8
+          && p.saved_titles.depth[0i64] <= 4u8 && p.saved_titles.depth[1i64] <= 4u8
+          && p.osc_length >= 0i64 && p.osc_length <= osc_soft
+          && p.osc_command >= -1i64 && p.osc_command <= 65535i64
+          && p.title_length >= 0i64 && p.title_length <= osc_soft
+          && p.icon_length >= 0i64 && p.icon_length <= osc_soft
+          && p.utf_remaining >= 0i64 && p.utf_remaining <= 3i64 && p.utf_value <= 2097151u32);
+};
+
+func:begin = NIL(Parser->:p, State:state) never fails {
+    p.state = state;
+    // REP uses the preceding graphic, which a completed control consumes.
+    if (state == State.Ground) { p.preceding.count = 0u8; }
+    p.dropping = false;
+    p.intermediate = 0u8;
+    p.utf_remaining = 0i64;
+    pass NIL;
+};
+
+func:clamp = int64(int64:value, int64:first, int64:last) never fails {
+    if (value < first) { pass first; }
+    if (value > last) { pass last; }
+    pass value;
+};
+
+func:fill_tabs = NIL(Parser->:p, uint64:pattern) never fails {
+    int64:i = 0i64;
+    while (i < 8i64) decreases 8i64 - i {
+        p.tabs[i] = pattern;
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+func:tab_bit = uint64(int64:column) never fails {
+    pass (1u64 << ((column % 64i64) =>! uint64));
+};
+
+func:set_tab = NIL(Parser->:p, int64:column, bool:enabled) never fails {
+    int64:word = column / 64i64;
+    uint64:bit = raw tab_bit(column);
+    if (enabled) { p.tabs[word] = p.tabs[word] | bit; }
+    else { p.tabs[word] = p.tabs[word] & ~bit; }
+    pass NIL;
+};
+
+func:tab_forward = NIL(Parser->:p, Grid->:g) never fails {
+    // Keep xterm.js's existing HT behavior at deferred wrap.
+    if (g.pending_wrap) { pass NIL; }
+    int64:last = g.width - 1i64;
+    int64:column = raw clamp(g.column + 1i64, 0i64, last);
+    while (column < last && (p.tabs[column / 64i64] & (raw tab_bit(column))) == 0u64)
+        decreases last - column {
+        column = column + 1i64;
+    }
+    drop grid_move(g, g.row, column);
+    pass NIL;
+};
+
+func:tab_backward = NIL(Parser->:p, Grid->:g, int64:count) never fails {
+    int64:column = g.column;
+    while (column > 0i64 && count > 0i64) decreases column {
+        column = column - 1i64;
+        if ((p.tabs[column / 64i64] & (raw tab_bit(column))) != 0u64) { count = count - 1i64; }
+    }
+    drop grid_move(g, g.row, column);
+    pass NIL;
+};
+
+func:decimal_digit = int64(int64:value, uint8:b) never fails {
+    int64:digit = (b => int64) - 48i64;
+    if (value < 0i64) { pass digit; }
+    if (value > (65535i64 - digit) / 10i64) { pass 65535i64; }
+    pass (value * 10i64 + digit);
+};
+
+func:param = int64(Parser->:p, int64:at, int64:fallback) never fails {
+    if (at >= p.param_count || p.params[at] <= 0i64) { pass fallback; }
+    pass p.params[at];
+};
+
+func:is_subparam = bool(Parser->:p, int64:at) never fails {
+    if (at >= p.param_count) { pass false; }
+    pass ((p.subparams & (1u32 << (at =>! uint32))) != 0u32);
+};
+
+func:color_value = int64(Parser->:p, int64:at, int64:stop, int64:kind) never fails {
+    if (kind == 5i64 && at < stop) {
+        int64:index = p.params[at];
+        if (index >= 0i64 && index <= 255i64) { pass (index + 1i64); }
+    }
+    if (kind == 2i64 && at + 2i64 < stop) {
+        int64:r = p.params[at];
+        int64:g = p.params[at + 1i64];
+        int64:b = p.params[at + 2i64];
+        if (r >= 0i64 && r <= 255i64 && g >= 0i64 && g <= 255i64 && b >= 0i64 && b <= 255i64) {
+            pass (16777216i64 + r * 65536i64 + g * 256i64 + b);
+        }
+    }
+    pass -1i64;
+};
+
+func:set_color = uint64(uint64:attrs, uint64:shift, int64:color) never fails {
+    if (color < 0i64) { pass attrs; }
+    uint64:mask = color_mask << shift;
+    pass ((attrs & ~mask) | ((color =>! uint64) << shift));
+};
+
+func:rendition = NIL(Parser->:p, Grid->:g) never fails {
+    uint64:attrs = g.attributes;
+    int64:i = 0i64;
+    while (i < p.param_count) decreases p.param_count - i {
+        int64:code = raw param(p, i, 0i64);
+        int64:next = i + 1i64;
+        while (raw is_subparam(p, next)) decreases p.param_count - next {
+            next = next + 1i64;
+        }
+        if (code == 38i64 || code == 48i64 || code == 58i64) {
+            // Consume the color operands even for unsupported underline color.
+            uint64:shift = foreground_shift;
+            if (code == 48i64) { shift = background_shift; }
+            if (next > i + 1i64) {
+                int64:kind = p.params[i + 1i64];
+                int64:first = i + 2i64;
+                // Colon RGB optionally inserts a color-space field.
+                if (kind == 2i64 && next == first + 4i64) { first = first + 1i64; }
+                if (code != 58i64 && ((kind == 2i64 && next == first + 3i64)
+                    || (kind == 5i64 && next == first + 1i64))) {
+                    attrs = raw set_color(attrs, shift, raw color_value(p, first, next, kind));
+                }
+            } else if (next < p.param_count) {
+                int64:kind = p.params[next];
+                int64:first = next + 1i64;
+                if (kind == 2i64 || kind == 5i64) {
+                    int64:operand_count = 1i64;
+                    if (kind == 2i64) { operand_count = 3i64; }
+                    next = first;
+                    while (next < p.param_count && next < first + operand_count && !(raw is_subparam(p, next)))
+                        decreases first + operand_count - next {
+                        next = next + 1i64;
+                    }
+                    if (code != 58i64 && !(raw is_subparam(p, next))) {
+                        attrs = raw set_color(attrs, shift, raw color_value(p, first, next, kind));
+                    }
+                } else {
+                    next = first;
+                }
+                while (raw is_subparam(p, next)) decreases p.param_count - next { next = next + 1i64; }
+            }
+        } else if (next == i + 1i64) {
+            pick (code) {
+                (0i64) { attrs = 0u64; },
+                (1i64) { attrs = attrs | 1u64; },
+                (2i64) { attrs = attrs | 2u64; },
+                (3i64) { attrs = attrs | 4u64; },
+                (4i64) { attrs = attrs | 8u64; },
+                (5i64, 6i64) { attrs = attrs | 16u64; },
+                (7i64) { attrs = attrs | 32u64; },
+                (8i64) { attrs = attrs | 64u64; },
+                (9i64) { attrs = attrs | 128u64; },
+                (22i64) { attrs = attrs & ~3u64; },
+                (23i64) { attrs = attrs & ~4u64; },
+                (24i64) { attrs = attrs & ~8u64; },
+                (25i64) { attrs = attrs & ~16u64; },
+                (27i64) { attrs = attrs & ~32u64; },
+                (28i64) { attrs = attrs & ~64u64; },
+                (29i64) { attrs = attrs & ~128u64; },
+                (39i64) { attrs = raw set_color(attrs, foreground_shift, 0i64); },
+                (49i64) { attrs = raw set_color(attrs, background_shift, 0i64); },
+                (*) {
+                    if (code >= 30i64 && code <= 37i64) { attrs = raw set_color(attrs, foreground_shift, code - 29i64); }
+                    if (code >= 40i64 && code <= 47i64) { attrs = raw set_color(attrs, background_shift, code - 39i64); }
+                    if (code >= 90i64 && code <= 97i64) { attrs = raw set_color(attrs, foreground_shift, code - 81i64); }
+                    if (code >= 100i64 && code <= 107i64) { attrs = raw set_color(attrs, background_shift, code - 91i64); }
+                }
+            }
+        }
+        i = next;
+    }
+    drop grid_set_attributes(g, attrs);
+    pass NIL;
+};
+
+func:csi_mode = Mode?(bool:private, int64:code) never fails {
+    if (private) {
+        pick (code) {
+            (1i64) { pass Mode.ApplicationCursor; },
+            (5i64) { pass Mode.ReverseVideo; },
+            (6i64) { pass Mode.Origin; },
+            (7i64) { pass Mode.Wrap; },
+            (25i64) { pass Mode.Visible; },
+            (66i64) { pass Mode.ApplicationKeypad; },
+            (2004i64) { pass Mode.BracketedPaste; },
+            (*) { }
+        }
+    } else if (code == 4i64) { pass Mode.Insert; }
+    pass NIL;
+};
+
+// Both grids expose shared mode state. Cursor-relative modes live with the
+// cursor and margins so an excursion cannot invalidate the parked cursor.
+func:set_carried_mode = NIL(Grid->:g, Grid->:other, Mode:mode, bool:enabled) never fails {
+    drop grid_set_mode(g, mode, enabled);
+    if (!(raw screen_local_mode(mode))) { drop grid_set_mode(other, mode, enabled); }
+    pass NIL;
+};
+
+func:set_mode = NIL(Parser->:p, Grid->:g, Grid->:other, int64:code, bool:enabled) never fails {
+    if (p.private_csi && code == 1004i64) {
+        p.saved_titles.report_focus = enabled;
+        pass NIL;
+    }
+    if (p.private_csi) {
+        pick (code) {
+            (1048i64) {
+                if (enabled) { drop grid_save_cursor(g); }
+                else { drop grid_restore_cursor(g); }
+                pass NIL;
+            },
+            (47i64, 1047i64, 1049i64) {
+                if (p.alternate_active == enabled) { pass NIL; }
+                if (enabled && code == 1049i64) {
+                    // Park the live primary cursor and also update the DECSC slot.
+                    // Reactivation uses the live cursor, including any resize mapping.
+                    drop grid_save_cursor(g);
+                    drop grid_clear_and_home(other);
+                } else if (!enabled && code == 1047i64) {
+                    drop grid_clear_and_home(g);
+                }
+                p.alternate_active = enabled;
+                drop grid_refresh(other);
+                pass NIL;
+            },
+            (*) { }
+        }
+    }
+    Mode?:mode = raw csi_mode(p.private_csi, code);
+    if (mode != NIL) {
+        drop set_carried_mode(g, other, mode ??! Unreachable, enabled);
+    }
+    pass NIL;
+};
+
+func:set_modes = NIL(Parser->:p, Grid->:g, Grid->:other, bool:enabled) never fails {
+    bool:initial_alternate = p.alternate_active;
+    int64:i = 0i64;
+    while (i < p.param_count) decreases p.param_count - i {
+        // Earlier parameters can switch the grid for later ones.
+        if (initial_alternate == p.alternate_active) {
+            drop set_mode(p, g, other, p.params[i], enabled);
+        } else {
+            drop set_mode(p, other, g, p.params[i], enabled);
+        }
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+func:mode_status = int64(Parser->:p, Grid->:g, int64:code) never fails {
+    if (p.private_csi) {
+        pick (code) {
+            (47i64, 1047i64, 1049i64) {
+                if (p.alternate_active) { pass 1i64; }
+                pass 2i64;
+            },
+            (1048i64) {
+                if (raw grid_cursor_saved(g)) { pass 1i64; }
+                pass 2i64;
+            },
+            (*) { }
+        }
+    }
+    Mode?:mode = raw csi_mode(p.private_csi, code);
+    if (mode == NIL) { pass 0i64; }
+    if (raw grid_mode(g, mode ??! Unreachable)) { pass 1i64; }
+    pass 2i64;
+};
+
+func:move_vertical = NIL(Grid->:g, int64:count, bool:down, bool:home_column) never fails {
+    int64:row = g.row;
+    int64:column = g.column;
+    if (home_column) { column = 0i64; }
+    if (down) {
+        int64:last = g.height - 1i64;
+        if (row <= g.margin_bottom) { last = g.margin_bottom; }
+        row = row + (raw clamp(count, 0i64, last - row));
+    } else {
+        int64:first = 0i64;
+        if (row >= g.margin_top) { first = g.margin_top; }
+        row = row - (raw clamp(count, 0i64, row - first));
+    }
+    drop grid_move(g, row, column);
+    pass NIL;
+};
+
+func:stack_label = NIL(Parser->:p, int64:bank_index, bool:push) never fails {
+    int64:bank = title_bank;
+    int64:length = p.title_length;
+    if (bank_index == 1i64) {
+        bank = icon_bank;
+        length = p.icon_length;
+    } else if (!p.saved_titles.has_window_title) { length = -1i64; }
+    int64:next = p.saved_titles.next[bank_index] => int64;
+    int64:depth = p.saved_titles.depth[bank_index] => int64;
+    if (!push) {
+        if (depth == 0i64) { pass NIL; }
+        next = (next + stack_depth - 1i64) % stack_depth;
+    }
+    int64:slot = bank_index * stack_depth + next;
+    int64:base = slot * osc_soft;
+    if (push) {
+        // Initialize the reserved slots before the first save.
+        int64:at = p.saved_titles.scalars.count;
+        while (at < stack_scalars) decreases stack_scalars - at {
+            drop list_push(@p.saved_titles.scalars, 0u32);
+            at = at + 1i64;
+        }
+        p.saved_titles.lengths[slot] = length =>! int32;
+        at = 0i64;
+        while (at < length) decreases length - at {
+            p.saved_titles.scalars[base + at] = p.labels[bank + at];
+            at = at + 1i64;
+        }
+        p.saved_titles.next[bank_index] = ((next + 1i64) % stack_depth) =>! uint8;
+        if (depth < stack_depth) { p.saved_titles.depth[bank_index] = (depth + 1i64) =>! uint8; }
+    } else {
+        length = p.saved_titles.lengths[slot] => int64;
+        int64:at = 0i64;
+        while (at < length) decreases length - at {
+            p.labels[bank + at] = p.saved_titles.scalars[base + at];
+            at = at + 1i64;
+        }
+        if (bank_index == 1i64) { p.icon_length = length; }
+        else {
+            p.saved_titles.has_window_title = length >= 0i64;
+            p.title_length = raw clamp(length, 0i64, osc_soft);
+        }
+        p.saved_titles.next[bank_index] = next =>! uint8;
+        p.saved_titles.depth[bank_index] = (depth - 1i64) =>! uint8;
+    }
+    pass NIL;
+};
+
+func:dispatch_query = NIL(Parser->:p, Grid->:g, ReplyQueue->:q, uint8:b) never fails {
+    int64:code = p.params[0i64];
+    if (p.intermediate != 0u8) {
+        if (b == 112u8 && code >= 0i64) {
+            int64:status = raw mode_status(p, g, code);
+            drop reply_csi(q, p.private_csi, [code, status, -1i64], true, 121u8);
+        }
+    } else if (b == 110u8 && code == 6i64) {
+        int64:row = g.row + 1i64;
+        if (raw grid_mode(g, Mode.Origin)) { row = row - g.margin_top; }
+        drop reply_csi(q, p.private_csi, [row, g.column + 1i64, -1i64], false, 82u8);
+    } else if (!p.private_csi) {
+        pick (b => char8) {
+            ('c') {
+                // Proposed DA profile for manager review: VT320 plus ANSI color.
+                if (code <= 0i64) { drop reply_csi(q, true, [63i64, 22i64, -1i64], false, 99u8); }
+            },
+            ('n') {
+                if (code == 5i64) { drop reply_csi(q, false, [0i64, -1i64, -1i64], false, 110u8); }
+            },
+            ('t') {
+                if (code == 18i64) { drop reply_csi(q, false, [8i64, g.height, g.width], false, 116u8); }
+            },
+            (*) { }
+        }
+    }
+    pass NIL;
+};
+
+func:dispatch_csi = NIL(Parser->:p, Grid->:g, Grid->:other, ReplyQueue->:q, uint8:b) never fails {
+    if (p.intermediate == 33u8) {
+        if (b == 112u8 && !p.private_csi && p.param_count == 1i64 && p.params[0i64] < 0i64) {
+            drop grid_soft_reset(g);
+            drop grid_set_mode(other, Mode.Visible, true);
+            drop grid_set_mode(other, Mode.Insert, false);
+            drop grid_set_mode(other, Mode.ApplicationCursor, false);
+            drop grid_set_mode(other, Mode.ApplicationKeypad, false);
+        }
+        pass NIL;
+    }
+    if (b == 116u8 && p.intermediate == 0u8 && !p.private_csi && p.subparams == 0u32 &&
+        p.param_count <= 2i64 && (p.params[0i64] == 22i64 || p.params[0i64] == 23i64)) {
+        int64:target = raw param(p, 1i64, 0i64);
+        bool:push = p.params[0i64] == 22i64;
+        if (target == 0i64 || target == 2i64) { drop stack_label(p, 0i64, push); }
+        if (target == 0i64 || target == 1i64) { drop stack_label(p, 1i64, push); }
+        pass NIL;
+    }
+    if (p.intermediate == 36u8 || b == 99u8 || b == 110u8 || b == 116u8) {
+        if (p.param_count == 1i64 && p.subparams == 0u32) {
+            drop dispatch_query(p, g, q, b);
+        }
+        pass NIL;
+    }
+    if (p.subparams == 0u32 && (b == 104u8 || b == 108u8)) {
+        drop set_modes(p, g, other, b == 104u8);
+        pass NIL;
+    }
+    if (p.private_csi) { pass NIL; }
+    if (b == 109u8) { drop rendition(p, g); pass NIL; }
+    if (p.subparams != 0u32) { pass NIL; }
+
+    int64:count = raw param(p, 0i64, 1i64);
+    int64:mode = raw param(p, 0i64, 0i64);
+    pick (b => char8) {
+        ('A') { drop move_vertical(g, count, false, false); },
+        ('B') { drop move_vertical(g, count, true, false); },
+        ('E') { drop move_vertical(g, count, true, true); },
+        ('F') { drop move_vertical(g, count, false, true); },
+        ('C') { drop grid_move(g, g.row, g.column + (raw clamp(count, 0i64, g.width - 1i64 - g.column))); },
+        ('D') { drop grid_move(g, g.row, g.column - (raw clamp(count, 0i64, g.column))); },
+        ('G') { drop grid_move(g, g.row, (raw clamp(count, 1i64, g.width)) - 1i64); },
+        ('H', 'f', 'd') {
+            int64:top = 0i64;
+            int64:bottom = g.height - 1i64;
+            if (raw grid_mode(g, Mode.Origin)) { top = g.margin_top; bottom = g.margin_bottom; }
+            int64:column = g.column;
+            if (b != 100u8) {
+                column = (raw clamp(raw param(p, 1i64, 1i64), 1i64, g.width)) - 1i64;
+            }
+            drop grid_move(g, top + (raw clamp(count, 1i64, bottom - top + 1i64)) - 1i64, column);
+        },
+        ('Z') { drop tab_backward(p, g, count); },
+        ('X') { drop grid_erase_chars(g, count); },
+        ('b') { drop grid_repeat(g, p.preceding, count); },
+        ('g') {
+            if (mode == 0i64) { drop set_tab(p, g.column, false); }
+            else if (mode == 3i64) { drop fill_tabs(p, 0u64); }
+        },
+        ('J') { drop grid_erase_display(g, mode); },
+        ('K') { drop grid_erase_line(g, mode); },
+        ('L') { drop grid_insert_lines(g, count); },
+        ('M') { drop grid_delete_lines(g, count); },
+        ('@') { drop grid_edit_chars(g, count, true); },
+        ('P') { drop grid_edit_chars(g, count, false); },
+        ('S') { drop grid_scroll(g, count, false); },
+        ('T') { if (p.param_count == 1i64) { drop grid_scroll(g, count, true); } },
+        ('r') {
+            int64:bottom = raw param(p, 1i64, g.height);
+            drop grid_set_margins(g, (raw clamp(count, 1i64, g.height)) - 1i64,
+                                  (raw clamp(bottom, 1i64, g.height)) - 1i64);
+        },
+        ('s') { if (p.param_count == 1i64 && p.params[0i64] < 0i64) { drop grid_save_cursor(g); } },
+        ('u') { if (p.param_count == 1i64 && p.params[0i64] < 0i64) { drop grid_restore_cursor(g); } },
+        (*) { }
+    }
+    pass NIL;
+};
+
+func:consume_csi = NIL(Parser->:p, Grid->:g, Grid->:other, ReplyQueue->:q, uint8:b) never fails {
+    if (b >= 64u8 && b <= 126u8) {
+        if (!p.dropping) { drop dispatch_csi(p, g, other, q, b); }
+        drop begin(p, State.Ground);
+    } else if (!p.dropping) {
+        int64:last = p.param_count - 1i64;
+        if (b == 0u8 || b == 127u8) { pass NIL; }
+        if (p.intermediate != 0u8) {
+            p.dropping = true;
+        } else if (b == 33u8 || b == 36u8) {
+            // DECSTR and DECRQM each use one intermediate.
+            p.intermediate = b;
+        } else if (b >= 48u8 && b <= 57u8) {
+            p.params[last] = raw decimal_digit(p.params[last], b);
+        } else if (b == 59u8 || b == 58u8) {
+            if (p.param_count == csi_fields) {
+                p.dropping = true;
+            } else {
+                p.params[p.param_count] = -1i64;
+                if (b == 58u8) { p.subparams = p.subparams | (1u32 << (p.param_count =>! uint32)); }
+                p.param_count = p.param_count + 1i64;
+            }
+        } else if (b == 63u8 && !p.private_csi && p.param_count == 1i64 && p.params[0i64] < 0i64) {
+            p.private_csi = true;
+        } else {
+            // Unsupported prefixes/intermediates and malformed fields drain to a final.
+            p.dropping = true;
+        }
+    }
+    pass NIL;
+};
+
+// Invalid UTF-8 contributes no scalar. An interrupting byte is processed
+// as a fresh start, including an ASCII control. Zero denotes no output.
+func:decode = uint32(Parser->:p, uint8:b) never fails {
+    if (p.utf_remaining > 0i64 && b >= 128u8 && b <= 191u8) {
+        p.utf_value = p.utf_value * 64u32 + ((b => uint32) - 128u32);
+        p.utf_remaining = p.utf_remaining - 1i64;
+        if (p.utf_remaining == 0i64 && p.utf_value >= p.utf_min && p.utf_value <= 1114111u32
+            && (p.utf_value < 55296u32 || p.utf_value > 57343u32) && p.utf_value != 65279u32) {
+            pass p.utf_value;
+        }
+        pass 0u32;
+    }
+    p.utf_remaining = 0i64;
+    if (b < 128u8) { pass (b => uint32); }
+    if (b >= 194u8 && b <= 223u8) {
+        p.utf_value = (b => uint32) - 192u32;
+        p.utf_min = 128u32;
+        p.utf_remaining = 1i64;
+    } else if (b >= 224u8 && b <= 239u8) {
+        p.utf_value = (b => uint32) - 224u32;
+        p.utf_min = 2048u32;
+        p.utf_remaining = 2i64;
+    } else if (b >= 240u8 && b <= 244u8) {
+        p.utf_value = (b => uint32) - 240u32;
+        p.utf_min = 65536u32;
+        p.utf_remaining = 3i64;
+    }
+    pass 0u32;
+};
+
+func:publish_label = NIL(Parser->:p, bool:icon) never fails {
+    int64:bank = title_bank;
+    if (icon) { bank = icon_bank; }
+    int64:i = 0i64;
+    while (i < p.osc_length) decreases p.osc_length - i {
+        p.labels[bank + i] = p.labels[i];
+        i = i + 1i64;
+    }
+    if (icon) { p.icon_length = p.osc_length; }
+    else {
+        p.title_length = p.osc_length;
+        p.saved_titles.has_window_title = true;
+    }
+    pass NIL;
+};
+
+func:query_colors = NIL(Parser->:p, ReplyQueue->:q, uint32[2]:colors, bool:bell) never fails {
+    int64:slot = p.osc_command - 10i64;
+    int64:start = 0i64;
+    int64:at = 0i64;
+    while (at <= p.osc_length && slot < 2i64) decreases p.osc_length + 1i64 - at {
+        if (at == p.osc_length || p.labels[at] == 59u32) {
+            if (at - start == 1i64 && p.labels[start] == 63u32) {
+                drop reply_default_color(q, slot, colors[slot], bell);
+            }
+            slot = slot + 1i64;
+            start = at + 1i64;
+        }
+        at = at + 1i64;
+    }
+    pass NIL;
+};
+
+func:consume_osc = NIL(Parser->:p, ReplyQueue->:q, uint32[2]:colors, uint8:b) never fails {
+    bool:color_query = p.osc_command == 10i64 || p.osc_command == 11i64;
+    if (b == 7u8 || (p.state == State.OscEscape && b == 92u8)) {
+        if (!p.dropping && p.osc_payload) {
+            if (color_query) { drop query_colors(p, q, colors, b == 7u8); }
+            else {
+                if (p.osc_command != 1i64) { drop publish_label(p, false); }
+                if (p.osc_command != 2i64) { drop publish_label(p, true); }
+            }
+        }
+        drop begin(p, State.Ground);
+        pass NIL;
+    }
+    if (p.dropping) { pass NIL; }
+    // The byte budget includes the selector and separator, as before.
+    // A full staging bank drops the label and keeps consuming the OSC.
+    if (p.osc_bytes == osc_soft + 1i64) {
+        p.dropping = true;
+        pass NIL;
+    }
+    p.osc_bytes = p.osc_bytes + 1i64;
+    if (!p.osc_payload) {
+        if (b >= 48u8 && b <= 57u8) {
+            p.osc_command = raw decimal_digit(p.osc_command, b);
+        } else if (b == 59u8 && ((p.osc_command >= 0i64 && p.osc_command <= 2i64) || color_query)) {
+            p.osc_payload = true;
+        } else {
+            p.dropping = true;
+        }
+    } else if (color_query) {
+        // Match whole fields byte for byte. Title filtering could turn
+        // a malformed query into a valid one by removing control bytes.
+        if (b < 32u8 || b == 127u8) { p.dropping = true; }
+        else {
+            p.labels[p.osc_length] = b => uint32;
+            p.osc_length = p.osc_length + 1i64;
+        }
+    } else {
+        uint32:scalar = raw decode(p, b);
+        if (scalar >= 32u32 && (scalar < 127u32 || scalar >= 160u32)) {
+            p.labels[p.osc_length] = scalar;
+            p.osc_length = p.osc_length + 1i64;
+        }
+    }
+    pass NIL;
+};
+
+func:designate = NIL(Parser->:p, Grid->:g, uint8:b) never fails {
+    uint8:bit = 0u8;
+    if (p.intermediate == 40u8) { bit = 1u8; }
+    if (p.intermediate == 41u8) { bit = 2u8; }
+    if (b == 48u8) { drop grid_set_charset(g, g.charset | bit); }
+    if (b == 66u8) { drop grid_set_charset(g, g.charset & ~bit); }
+    pass NIL;
+};
+
+func:consume_escape = NIL(Parser->:p, Grid->:g, Grid->:other, uint8:b) never fails {
+    if (b >= 32u8 && b <= 47u8) {
+        if (p.intermediate == 0u8) { p.intermediate = b; }
+        else { p.dropping = true; }
+        pass NIL;
+    }
+    if (b < 48u8 || b > 126u8) {
+        if (b != 0u8 && b != 127u8) { p.dropping = true; }
+        pass NIL;
+    }
+    if (!p.dropping && p.intermediate != 0u8) {
+        drop designate(p, g, b);
+    } else if (!p.dropping) {
+        pick (b => char8) {
+            ('[') {
+                p.state = State.Csi;
+                p.param_count = 1i64;
+                p.params[0i64] = -1i64;
+                p.subparams = 0u32;
+                p.private_csi = false;
+                pass NIL;
+            },
+            (']') {
+                p.state = State.Osc;
+                p.osc_bytes = 1i64;
+                p.osc_command = -1i64;
+                p.osc_payload = false;
+                p.osc_length = 0i64;
+                pass NIL;
+            },
+            ('P', 'X', '^', '_') { p.state = State.String; pass NIL; },
+            ('7') { drop grid_save_cursor(g); },
+            ('8') { drop grid_restore_cursor(g); },
+            ('H') { drop set_tab(p, g.column, true); },
+            ('c') {
+                drop grid_hard_reset(g, !p.alternate_active);
+                drop grid_hard_reset(other, p.alternate_active);
+                p.alternate_active = false;
+                p.saved_titles.report_focus = false;
+                drop fill_tabs(p, default_tabs);
+            },
+            ('D') { drop grid_lf(g); },
+            ('E') { drop grid_cr(g); drop grid_lf(g); },
+            ('M') { drop grid_reverse_index(g); },
+            ('=') { drop set_carried_mode(g, other, Mode.ApplicationKeypad, true); },
+            ('>') { drop set_carried_mode(g, other, Mode.ApplicationKeypad, false); },
+            (*) { }
+        }
+    }
+    drop begin(p, State.Ground);
+    pass NIL;
+};
+
+// DEC Special Graphics replaces ASCII 0x5f through 0x7e in the active bank.
+fixed uint32[32]:graphics = [
+    160u32, 9670u32, 9618u32, 9225u32, 9228u32, 9229u32, 9226u32, 176u32,
+    177u32, 9252u32, 9227u32, 9496u32, 9488u32, 9484u32, 9492u32, 9532u32,
+    9146u32, 9147u32, 9472u32, 9148u32, 9149u32, 9500u32, 9508u32, 9524u32,
+    9516u32, 9474u32, 8804u32, 8805u32, 960u32, 8800u32, 163u32, 183u32
+];
+
+func:execute_c0 = NIL(Parser->:p, Grid->:g, uint32:scalar) never fails {
+    pick (scalar) {
+        (8u32) { drop grid_bs(g); },
+        (9u32) { drop tab_forward(p, g); },
+        (10u32, 11u32, 12u32) { drop grid_lf(g); },
+        (13u32) { drop grid_cr(g); },
+        (14u32) { drop grid_set_charset(g, g.charset | 4u8); },
+        (15u32) { drop grid_set_charset(g, g.charset & 3u8); },
+        (*) { }
+    }
+    pass NIL;
+};
+
+func:consume_ground = NIL(Parser->:p, Grid->:g, uint8:b) never fails {
+    uint32:scalar = raw decode(p, b);
+    if (scalar == 27u32) {
+        drop begin(p, State.Escape);
+    } else if (scalar > 0u32 && scalar < 32u32) {
+        p.preceding.count = 0u8;
+        drop execute_c0(p, g, scalar);
+    } else if (scalar >= 32u32 && (scalar < 127u32 || scalar >= 160u32)) {
+        uint8:bank = 1u8;
+        if ((g.charset & 4u8) != 0u8) { bank = 2u8; }
+        if (scalar >= 95u32 && scalar <= 126u32 && (g.charset & bank) != 0u8) {
+            scalar = graphics[(scalar => int64) - 95i64];
+        }
+        p.preceding = raw grid_write_scalar(g, scalar);
+    }
+    pass NIL;
+};
+
+func:consume = NIL(Parser->:p, Grid->:g, Grid->:other, ReplyQueue->:q, uint32[2]:colors, uint8:b) never fails {
+    if (p.state == State.Ground) {
+        drop consume_ground(p, g, b);
+        pass NIL;
+    }
+
+    if (b == 24u8 || b == 26u8) {
+        drop begin(p, State.Ground);
+        pass NIL;
+    }
+    // ESC inside a string may be the first byte of ST. Any other next
+    // byte belongs to the new escape, even after an OSC overflows.
+    if (p.state == State.OscEscape || p.state == State.StringEscape) {
+        if (b == 92u8) {
+            if (p.state == State.OscEscape) { drop consume_osc(p, q, colors, b); }
+            else { drop begin(p, State.Ground); }
+            pass NIL;
+        }
+        drop begin(p, State.Escape);
+    }
+    if (b == 27u8) {
+        p.preceding.count = 0u8;
+        pick (p.state) {
+            (State.Osc) { p.state = State.OscEscape; },
+            (State.String) { p.state = State.StringEscape; },
+            (*) { drop begin(p, State.Escape); }
+        }
+        pass NIL;
+    }
+    if ((p.state == State.Escape || p.state == State.Csi) && b < 32u8) {
+        if (b != 0u8) { p.preceding.count = 0u8; }
+        drop execute_c0(p, g, b => uint32);
+        pass NIL;
+    }
+    pick (p.state) {
+        (State.Escape) { drop consume_escape(p, g, other, b); },
+        (State.Csi) { drop consume_csi(p, g, other, q, b); },
+        (State.Osc) { drop consume_osc(p, q, colors, b); },
+        (*) { }
+    }
+    pass NIL;
+};
+
+// The caller owns both grids and passes them in primary/alternate order.
+pub func:feed_with_colors = NIL(Parser->:p, Grid->:primary, Grid->:alternate, ReplyQueue->:q,
+                                uint32[2]:colors, string:bytes) never fails {
+    int64:i = 0i64;
+    while (i < bytes.len) decreases bytes.len - i {
+        if (p.alternate_active) {
+            drop consume(p, alternate, primary, q, colors, bytes.ptr[i]);
+        } else {
+            drop consume(p, primary, alternate, q, colors, bytes.ptr[i]);
+        }
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+pub func:feed = NIL(Parser->:p, Grid->:primary, Grid->:alternate, ReplyQueue->:q, string:bytes) never fails {
+    drop feed_with_colors(p, primary, alternate, q, [default_foreground, default_background], bytes);
+    pass NIL;
+};

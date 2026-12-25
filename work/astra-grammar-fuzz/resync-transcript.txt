@@ -1,0 +1,4 @@
+Emit IR       0.660 s
+-O0 backend   0.310 s
+-O2 backend   0.899 s
+{"group": "resync", "seed": 1146244944, "streams_per_level": 680, "counts": {"CSI length": 120, "CSI fields": 120, "CSI hard": 40, "ESC hard": 40, "OSC length": 240, "OSC hard": 120}, "seconds": 2.95}

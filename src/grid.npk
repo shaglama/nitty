@@ -1,0 +1,904 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:grid;
+use "./width.npk".*;
+
+pub error:BadGeometry;
+pub error:BadCellIndex;
+
+// Rendition occupies the low eight bits. Each color occupies 25 bits.
+pub fixed uint64:color_mask = 33554431u64;
+pub fixed uint64:foreground_shift = 8u64;
+pub fixed uint64:background_shift = 33u64;
+
+pub struct:Cell = {
+    uint64:attributes;
+    uint32[4]:scalars;
+    uint8:count;
+    uint8:span;
+};
+
+// Column interval is half-open. Damage belongs to viewport positions.
+pub struct:Damage = {
+    bool:changed;
+    int64:first;
+    int64:stop;
+};
+
+struct:SavedCursor = {
+    bool:valid;
+    bool:origin;
+    int64:row;
+    int64:column;
+    bool:pending_wrap;
+    bool:edge_written;
+    uint64:attributes;
+    uint8:charset;
+};
+
+pub enum:ResizePolicy = { Reflow; Clip; };
+
+// Row links distinguish a full soft wrap from the unused slot before a wide glyph.
+fixed uint8:hard_end = 0u8;
+fixed uint8:soft_wrap = 1u8;
+fixed uint8:wide_wrap = 2u8;
+fixed uint8:default_modes = 10u8;
+
+pub struct:Grid = {
+    hidden List<Cell>:cells;
+    hidden List<uint8>:wraps;
+    hidden List<Damage>:damage;
+    sealed int64:width;
+    sealed int64:height;
+    sealed int64:history_cap;
+    sealed int64:row_cap;
+    sealed int64:byte_cap;
+    hidden ResizePolicy:resize_policy;
+    sealed int64:history;
+    hidden int64:capacity;
+    hidden int64:top;
+    sealed int64:margin_top;
+    sealed int64:margin_bottom;
+    sealed int64:row;
+    sealed int64:column;
+    sealed bool:pending_wrap;
+    hidden bool:edge_written;
+    sealed uint64:attributes;
+    sealed uint8:charset;
+    sealed uint8:modes;
+    hidden SavedCursor:saved;
+};
+
+func:clamp = int64(int64:value, int64:first, int64:last) never fails {
+    if (value < first) { pass first; }
+    if (value > last) { pass last; }
+    pass value;
+};
+
+func:blank_cell = Cell() never fails {
+    pass Cell{ scalars: [0u32, 0u32, 0u32, 0u32], count: 0u8, attributes: 0u64, span: 1u8 };
+};
+
+pub func:grid_new = Grid(int64:width, int64:height, int64:history_cap) {
+    pass relay grid_new_capped(width, height, history_cap, 16777216i64);
+};
+
+pub func:grid_new_capped = Grid(int64:width, int64:height, int64:row_cap, int64:byte_cap) {
+    if (!(raw valid_geometry(width, height))
+        || row_cap < 0i64 || row_cap > 10000i64 || byte_cap < 0i64) { fail BadGeometry; }
+    pass raw allocate_grid(width, height, row_cap, byte_cap);
+};
+
+pub func:grid_new_alternate = Grid(Grid->:primary) never fails {
+    Grid:alternate = raw allocate_grid(primary.width, primary.height, 0i64, 0i64);
+    alternate.resize_policy = ResizePolicy.Clip;
+    pass move(alternate);
+};
+
+func:valid_geometry = bool(int64:width, int64:height) never fails {
+    pass (width >= 1i64 && width <= 512i64 && height >= 1i64 && height <= 512i64);
+};
+
+func:effective_history_cap = int64(int64:width, int64:row_cap, int64:byte_cap) never fails {
+    pass raw clamp(byte_cap / (width * #size_of<Cell>), 0i64, row_cap);
+};
+
+func:allocate_grid = Grid(int64:width, int64:height, int64:row_cap, int64:byte_cap) never fails {
+    // Retained cell payload = history * width * #size_of<Cell>.
+    // The effective row cap satisfies both limits. The row-link
+    // metadata and the visible screen are separate from that payload.
+    int64:history_cap = raw effective_history_cap(width, row_cap, byte_cap);
+    int64:capacity = height + history_cap;
+    int64:size = width * capacity;
+    List<Cell>:cells = raw list_init::<Cell>(size);
+    List<uint8>:wraps = raw list_init::<uint8>(capacity);
+    List<Damage>:damage = raw list_init::<Damage>(height);
+    Cell:blank = raw blank_cell();
+    int64:i = 0i64;
+    while (i < size) decreases size - i {
+        drop list_push(@cells, blank);
+        i = i + 1i64;
+    }
+    i = 0i64;
+    while (i < capacity) decreases capacity - i {
+        drop list_push(@wraps, hard_end);
+        i = i + 1i64;
+    }
+    i = 0i64;
+    while (i < height) decreases height - i {
+        drop list_push(@damage, Damage{ changed: true, first: 0i64, stop: width });
+        i = i + 1i64;
+    }
+    pass Grid{ cells: move(cells), wraps: move(wraps), damage: move(damage),
+               width: width, height: height, history_cap: history_cap,
+               row_cap: row_cap, byte_cap: byte_cap, resize_policy: ResizePolicy.Reflow,
+               history: 0i64, capacity: capacity, top: 0i64,
+               margin_top: 0i64, margin_bottom: height - 1i64, row: 0i64,
+               column: 0i64, pending_wrap: false, edge_written: false, attributes: 0u64, modes: default_modes,
+               charset: 0u8, saved: raw home_cursor(false) };
+};
+
+pub func:grid_valid = bool(Grid->:g) never fails {
+    pass (g.top >= 0i64 && g.top < g.capacity
+          && g.history_cap == (raw effective_history_cap(g.width, g.row_cap, g.byte_cap))
+          && g.capacity == g.height + g.history_cap
+          && g.cells.count == g.width * g.capacity
+          && g.wraps.count == g.capacity && g.damage.count == g.height
+          && g.history >= 0i64 && g.history <= g.history_cap
+          && g.margin_top >= 0i64 && g.margin_top <= g.margin_bottom && g.margin_bottom < g.height
+          && g.row >= 0i64 && g.row < g.height
+          && g.column >= 0i64 && g.column < g.width
+          && g.charset <= 7u8 && g.saved.charset <= 7u8
+          && (!g.edge_written || g.column == g.width - 1i64)
+          && (!g.pending_wrap || (g.edge_written && raw grid_mode(g, Mode.Wrap))));
+};
+
+func:physical_row = int64(Grid->:g, int64:row) never fails {
+    pass ((g.top + g.capacity + row) % g.capacity);
+};
+
+// Negative logical rows address retained history, with -1 newest.
+pub func:grid_cell = Cell(Grid->:g, int64:row, int64:column) {
+    if (row < 0i64 - g.history || row >= g.height
+        || column < 0i64 || column >= g.width) { fail BadCellIndex; }
+    int64:physical = raw physical_row(g, row);
+    pass g.cells[physical * g.width + column];
+};
+
+// This is an outgoing flag: the row soft-wraps into its successor.
+pub func:grid_wraps = bool(Grid->:g, int64:row) {
+    if (row < 0i64 - g.history || row >= g.height) { fail BadCellIndex; }
+    int64:physical = raw physical_row(g, row);
+    pass (g.wraps[physical] != hard_end);
+};
+
+func:set_wrap = NIL(Grid->:g, int64:row, uint8:wraps) never fails {
+    int64:physical = raw physical_row(g, row);
+    g.wraps[physical] = wraps;
+    pass NIL;
+};
+
+pub func:grid_read_damage = Damage(Grid->:g, int64:row) {
+    if (row < 0i64 || row >= g.height) { fail BadCellIndex; }
+    Damage:damage = g.damage[row];
+    g.damage[row] = Damage{ changed: false, first: 0i64, stop: 0i64 };
+    pass damage;
+};
+
+func:mark_damage = NIL(Grid->:g, int64:row, int64:first, int64:stop) never fails {
+    Damage:prior = g.damage[row];
+    if (prior.changed) {
+        first = raw clamp(first, 0i64, prior.first);
+        stop = raw clamp(stop, prior.stop, g.width);
+    }
+    g.damage[row] = Damage{ changed: true, first: first, stop: stop };
+    pass NIL;
+};
+
+// The low eight attribute bits are rendition flags, followed by
+// 25 bits each for foreground and background. Erasure keeps only background.
+func:fill_cells = NIL(Grid->:g, int64:row, int64:first, int64:stop) never fails {
+    int64:physical = raw physical_row(g, row);
+    int64:start = physical * g.width;
+    if (stop == g.width && g.wraps[physical] == wide_wrap) {
+        g.wraps[physical] = soft_wrap;
+    }
+    Cell:blank = raw blank_cell();
+    blank.attributes = g.attributes & (color_mask << background_shift);
+    int64:col = first;
+    while (col < stop) decreases stop - col {
+        g.cells[start + col] = blank;
+        col = col + 1i64;
+    }
+    drop mark_damage(g, row, first, stop);
+    pass NIL;
+};
+
+func:erase_cells = NIL(Grid->:g, int64:row, int64:first, int64:stop) never fails {
+    int64:physical = raw physical_row(g, row);
+    int64:start = physical * g.width;
+    // An erase or overwrite touching either half removes the entire old glyph.
+    if (first > 0i64 && g.cells[start + first].span == 0u8) { first = first - 1i64; }
+    if (stop < g.width && g.cells[start + stop].span == 0u8) { stop = stop + 1i64; }
+    drop fill_cells(g, row, first, stop);
+    pass NIL;
+};
+
+func:copy_row = NIL(Grid->:g, int64:source, int64:target) never fails {
+    int64:from = raw physical_row(g, source);
+    int64:to = raw physical_row(g, target);
+    int64:col = 0i64;
+    while (col < g.width) decreases g.width - col {
+        Cell:cell = g.cells[from * g.width + col];
+        g.cells[to * g.width + col] = cell;
+        col = col + 1i64;
+    }
+    g.wraps[to] = g.wraps[from];
+    drop mark_damage(g, target, 0i64, g.width);
+    pass NIL;
+};
+
+func:blank_row = NIL(Grid->:g, int64:row) never fails {
+    drop erase_cells(g, row, 0i64, g.width);
+    drop set_wrap(g, row, hard_end);
+    pass NIL;
+};
+
+func:detach_before = NIL(Grid->:g, int64:row) never fails {
+    if (row > 0i64 - g.history) { drop set_wrap(g, row - 1i64, hard_end); }
+    pass NIL;
+};
+
+// Shift within inclusive bounds, with the count already bounded by the height.
+func:shift_rows = NIL(Grid->:g, int64:first, int64:last, int64:count, bool:down) never fails {
+    drop detach_before(g, first);
+    if (down) {
+        int64:row = last;
+        while (row >= first + count) decreases row - first + 1i64 {
+            drop copy_row(g, row - count, row);
+            row = row - 1i64;
+        }
+        while (row >= first) decreases row - first + 1i64 {
+            drop blank_row(g, row);
+            row = row - 1i64;
+        }
+        drop set_wrap(g, last, hard_end);
+    } else {
+        int64:row = first;
+        while (row <= last - count) decreases last - row + 1i64 {
+            drop copy_row(g, row + count, row);
+            row = row + 1i64;
+        }
+        drop detach_before(g, row);
+        while (row <= last) decreases last - row + 1i64 {
+            drop blank_row(g, row);
+            row = row + 1i64;
+        }
+    }
+    pass NIL;
+};
+
+pub enum:Mode = { Insert; Wrap; Origin; Visible; ApplicationCursor; ApplicationKeypad; BracketedPaste; ReverseVideo; };
+
+func:mode_bit = uint8(Mode:mode) never fails {
+    pick (mode) {
+        (Mode.Insert) { pass 1u8; },
+        (Mode.Wrap) { pass 2u8; },
+        (Mode.Origin) { pass 4u8; },
+        (Mode.Visible) { pass 8u8; },
+        (Mode.ApplicationCursor) { pass 16u8; },
+        (Mode.ApplicationKeypad) { pass 32u8; },
+        (Mode.BracketedPaste) { pass 64u8; },
+        (Mode.ReverseVideo) { pass 128u8; }
+    }
+};
+
+pub func:grid_mode = bool(Grid->:g, Mode:mode) never fails {
+    uint8:bit = raw mode_bit(mode);
+    pass ((g.modes & bit) != 0u8);
+};
+
+pub func:grid_set_mode = NIL(Grid->:g, Mode:mode, bool:enabled) never fails {
+    uint8:bit = raw mode_bit(mode);
+    if (mode == Mode.ReverseVideo && ((g.modes & bit) != 0u8) != enabled) {
+        drop grid_refresh(g);
+    }
+    if (enabled) {
+        g.modes = g.modes | bit;
+    } else {
+        g.modes = g.modes & ~bit;
+    }
+    if (mode == Mode.Wrap && !enabled) { g.pending_wrap = false; }
+    if (mode == Mode.Origin) { drop home(g); }
+    pass NIL;
+};
+
+// These two modes participate in interpreting each screen's live cursor.
+pub func:screen_local_mode = bool(Mode:mode) never fails {
+    pass (mode == Mode.Wrap || mode == Mode.Origin);
+};
+
+pub func:grid_set_attributes = NIL(Grid->:g, uint64:attributes) never fails {
+    g.attributes = attributes;
+    pass NIL;
+};
+
+pub func:grid_set_charset = NIL(Grid->:g, uint8:charset) never fails {
+    g.charset = charset & 7u8;
+    pass NIL;
+};
+
+func:home = NIL(Grid->:g) never fails {
+    int64:row = 0i64;
+    if (raw grid_mode(g, Mode.Origin)) { row = g.margin_top; }
+    drop grid_move(g, row, 0i64);
+    pass NIL;
+};
+
+pub func:grid_move = NIL(Grid->:g, int64:row, int64:column) never fails {
+    g.row = raw clamp(row, 0i64, g.height - 1i64);
+    g.column = raw clamp(column, 0i64, g.width - 1i64);
+    g.pending_wrap = false;
+    g.edge_written = false;
+    pass NIL;
+};
+
+// Margins are absolute, zero-based and inclusive. A valid change homes the cursor.
+pub func:grid_set_margins = NIL(Grid->:g, int64:top, int64:bottom) never fails {
+    top = raw clamp(top, 0i64, g.height - 1i64);
+    bottom = raw clamp(bottom, 0i64, g.height - 1i64);
+    if (top >= bottom && g.height > 1i64) { pass NIL; }
+    g.margin_top = top;
+    g.margin_bottom = bottom;
+    drop home(g);
+    pass NIL;
+};
+
+func:home_cursor = SavedCursor(bool:valid) never fails {
+    pass SavedCursor{ valid: valid, origin: false, row: 0i64, column: 0i64,
+                      pending_wrap: false, edge_written: false, attributes: 0u64, charset: 0u8 };
+};
+
+pub func:grid_cursor_saved = bool(Grid->:g) never fails {
+    pass g.saved.valid;
+};
+
+pub func:grid_save_cursor = NIL(Grid->:g) never fails {
+    g.saved = SavedCursor{ valid: true, origin: raw grid_mode(g, Mode.Origin),
+                           row: g.row, column: g.column, pending_wrap: g.pending_wrap,
+                           edge_written: g.edge_written, attributes: g.attributes, charset: g.charset };
+    pass NIL;
+};
+
+pub func:grid_restore_cursor = NIL(Grid->:g) never fails {
+    drop grid_set_mode(g, Mode.Origin, g.saved.origin);
+    g.row = g.saved.row;
+    g.column = g.saved.column;
+    g.edge_written = g.saved.edge_written;
+    g.pending_wrap = g.saved.pending_wrap && raw grid_mode(g, Mode.Wrap);
+    if (raw grid_mode(g, Mode.Origin)) {
+        g.row = raw clamp(g.row, g.margin_top, g.margin_bottom);
+    }
+    g.attributes = g.saved.attributes;
+    g.charset = g.saved.charset;
+    pass NIL;
+};
+
+func:index = NIL(Grid->:g, uint8:wrapped) never fails {
+    g.pending_wrap = false;
+    g.edge_written = false;
+    if (g.row == g.margin_bottom) {
+        if (g.margin_top == 0i64 && g.margin_bottom == g.height - 1i64) {
+            drop set_wrap(g, g.row, wrapped);
+            g.top = (g.top + 1i64) % g.capacity;
+            if (g.history < g.history_cap) { g.history = g.history + 1i64; }
+            drop blank_row(g, g.row);
+            int64:row = 0i64;
+            while (row < g.row) decreases g.row - row {
+                drop mark_damage(g, row, 0i64, g.width);
+                row = row + 1i64;
+            }
+        } else {
+            drop shift_rows(g, g.margin_top, g.margin_bottom, 1i64, false);
+            drop set_wrap(g, g.row - 1i64, wrapped);
+        }
+    } else if (g.row < g.height - 1i64) {
+        drop set_wrap(g, g.row, wrapped);
+        g.row = g.row + 1i64;
+    }
+    pass NIL;
+};
+
+pub func:grid_lf = NIL(Grid->:g) never fails {
+    drop index(g, hard_end);
+    pass NIL;
+};
+
+pub func:grid_reverse_index = NIL(Grid->:g) never fails {
+    g.pending_wrap = false;
+    g.edge_written = false;
+    if (g.row == g.margin_top) {
+        drop shift_rows(g, g.margin_top, g.margin_bottom, 1i64, true);
+    } else if (g.row > 0i64) {
+        g.row = g.row - 1i64;
+    }
+    pass NIL;
+};
+
+func:edit_lines = NIL(Grid->:g, int64:count, bool:insert) never fails {
+    if (g.row < g.margin_top || g.row > g.margin_bottom) { pass NIL; }
+    count = raw clamp(count, 1i64, g.margin_bottom - g.row + 1i64);
+    drop shift_rows(g, g.row, g.margin_bottom, count, insert);
+    drop grid_cr(g);
+    pass NIL;
+};
+
+pub func:grid_insert_lines = NIL(Grid->:g, int64:count) never fails {
+    drop edit_lines(g, count, true);
+    pass NIL;
+};
+
+pub func:grid_delete_lines = NIL(Grid->:g, int64:count) never fails {
+    drop edit_lines(g, count, false);
+    pass NIL;
+};
+
+pub func:grid_scroll = NIL(Grid->:g, int64:count, bool:down) never fails {
+    count = raw clamp(count, 1i64, g.margin_bottom - g.margin_top + 1i64);
+    drop shift_rows(g, g.margin_top, g.margin_bottom, count, down);
+    pass NIL;
+};
+
+func:clear_split = NIL(Grid->:g, int64:row, int64:column) never fails {
+    if (column == 0i64 || column == g.width) { pass NIL; }
+    int64:physical = raw physical_row(g, row);
+    if (g.cells[physical * g.width + column].span == 0u8) {
+        drop fill_cells(g, row, column - 1i64, column + 1i64);
+    }
+    pass NIL;
+};
+
+pub func:grid_edit_chars = NIL(Grid->:g, int64:count, bool:insert) never fails {
+    g.pending_wrap = false;
+    g.edge_written = false;
+    int64:first = g.column;
+    count = raw clamp(count, 1i64, g.width - first);
+    int64:physical = raw physical_row(g, g.row);
+    int64:start = physical * g.width;
+    // Shifting cells repurposes the rightmost slot even if the fill is at the left.
+    if (g.wraps[physical] == wide_wrap) { g.wraps[physical] = soft_wrap; }
+    drop clear_split(g, g.row, first);
+    if (insert) {
+        drop clear_split(g, g.row, g.width - count);
+        int64:column = g.width - 1i64;
+        while (column >= first + count) decreases column - first + 1i64 {
+            Cell:cell = g.cells[start + column - count];
+            g.cells[start + column] = cell;
+            column = column - 1i64;
+        }
+        drop fill_cells(g, g.row, first, first + count);
+    } else {
+        drop clear_split(g, g.row, first + count);
+        int64:column = first;
+        while (column < g.width - count) decreases g.width - column {
+            Cell:cell = g.cells[start + column + count];
+            g.cells[start + column] = cell;
+            column = column + 1i64;
+        }
+        drop fill_cells(g, g.row, g.width - count, g.width);
+    }
+    drop mark_damage(g, g.row, first, g.width);
+    pass NIL;
+};
+
+pub func:grid_erase_chars = NIL(Grid->:g, int64:count) never fails {
+    if (count <= 0i64) { pass NIL; }
+    int64:stop = g.column + (raw clamp(count, 1i64, g.width - g.column));
+    drop erase_cells(g, g.row, g.column, stop);
+    drop set_wrap(g, g.row, hard_end);
+    g.pending_wrap = false;
+    g.edge_written = false;
+    pass NIL;
+};
+
+func:erase_line = NIL(Grid->:g, int64:mode, bool:detach_full_row) never fails {
+    int64:first = 0i64;
+    int64:stop = g.width;
+    pick (mode) {
+        (0i64) {
+            if (g.pending_wrap) { pass NIL; }
+            first = g.column;
+        },
+        (1i64) { stop = g.column + 1i64; },
+        (2i64) { },
+        (*) { pass NIL; }
+    }
+    if (detach_full_row && first == 0i64 && stop == g.width) {
+        drop detach_before(g, g.row);
+        drop blank_row(g, g.row);
+    } else {
+        drop erase_cells(g, g.row, first, stop);
+    }
+    pass NIL;
+};
+
+pub func:grid_erase_line = NIL(Grid->:g, int64:mode) never fails {
+    // EL 0 preserves the wrap link even when it erases every column.
+    drop erase_line(g, mode, mode != 0i64);
+    pass NIL;
+};
+
+pub func:grid_erase_display = NIL(Grid->:g, int64:mode) never fails {
+    int64:first = 0i64;
+    int64:stop = g.height;
+    pick (mode) {
+        (0i64) { first = g.row + 1i64; },
+        (1i64) { stop = g.row; },
+        (2i64) { },
+        (3i64) { g.history = 0i64; pass NIL; },
+        (*) { pass NIL; }
+    }
+    if (mode < 2i64) { drop erase_line(g, mode, true); }
+    if (first < stop) { drop detach_before(g, first); }
+    int64:row = first;
+    while (row < stop) decreases stop - row {
+        drop blank_row(g, row);
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+pub func:grid_clear_and_home = NIL(Grid->:g) never fails {
+    drop grid_erase_display(g, 2i64);
+    drop home(g);
+    pass NIL;
+};
+
+pub func:grid_soft_reset = NIL(Grid->:g) never fails {
+    // DECSTR resets origin and full-screen margins without moving the cursor.
+    g.margin_top = 0i64;
+    g.margin_bottom = g.height - 1i64;
+    uint8:preserved = (raw mode_bit(Mode.BracketedPaste)) | (raw mode_bit(Mode.ReverseVideo));
+    g.modes = (g.modes & preserved) | default_modes;
+    g.attributes = 0u64;
+    g.charset = 0u8;
+    g.pending_wrap = false;
+    g.edge_written = false;
+    g.saved = raw home_cursor(true);
+    pass NIL;
+};
+
+pub func:grid_hard_reset = NIL(Grid->:g, bool:primary) never fails {
+    drop grid_soft_reset(g);
+    g.modes = default_modes;
+    g.history = 0i64;
+    g.top = 0i64;
+    g.saved = raw home_cursor(primary);
+    drop grid_clear_and_home(g);
+    pass NIL;
+};
+
+func:put_cluster = bool(Grid->:g, Cell:cell) never fails {
+    if ((cell.span => int64) > g.width) { pass false; }
+    bool:wrap = raw grid_mode(g, Mode.Wrap);
+    if (g.pending_wrap || (cell.span == 2u8 && g.column == g.width - 1i64)) {
+        if (!wrap) { pass false; }
+        uint8:link = soft_wrap;
+        if (!g.pending_wrap) {
+            drop erase_cells(g, g.row, g.column, g.width);
+            link = wide_wrap;
+        }
+        drop index(g, link);
+        g.column = 0i64;
+    }
+    if (raw grid_mode(g, Mode.Insert)) { drop grid_edit_chars(g, cell.span => int64, true); }
+    int64:stop = g.column + (cell.span => int64);
+    drop erase_cells(g, g.row, g.column, stop);
+    int64:physical = raw physical_row(g, g.row);
+    int64:index = physical * g.width + g.column;
+    g.cells[index] = cell;
+    if (cell.span == 2u8) {
+        Cell:tail = raw blank_cell();
+        tail.span = 0u8;
+        tail.attributes = cell.attributes;
+        g.cells[index + 1i64] = tail;
+    }
+    g.column = raw clamp(stop, 0i64, g.width - 1i64);
+    g.edge_written = (stop == g.width);
+    g.pending_wrap = g.edge_written && wrap;
+    pass true;
+};
+
+func:write_cluster = Cell(Grid->:g, fixed uint32[]:scalars) never fails {
+    if (scalars.len == 0i64) { pass raw blank_cell(); }
+    uint8:span = raw width_of(scalars[0i64]);
+    Cell:cell = raw blank_cell();
+    cell.attributes = g.attributes;
+    cell.span = span;
+    int64:column = g.column;
+    bool:attach = false;
+    int64:physical = raw physical_row(g, g.row);
+    int64:start = physical * g.width;
+    if (span == 0u8 && (g.edge_written || column > 0i64)) {
+        if (!g.edge_written) { column = column - 1i64; }
+        if (column > 0i64 && g.cells[start + column].span == 0u8) { column = column - 1i64; }
+        Cell:previous = g.cells[start + column];
+        if (previous.count != 0u8) {
+            cell = previous;
+            attach = true;
+        }
+    }
+    // XTerm prints an orphan mark as a base occupying one column.
+    if (cell.span == 0u8) { cell.span = 1u8; }
+    int64:count = cell.count => int64;
+    int64:take = raw clamp(scalars.len, 0i64, 4i64 - count);
+    if (take == 0i64) { pass cell; }
+    int64:i = 0i64;
+    while (i < take) decreases take - i {
+        cell.scalars[count + i] = scalars[i];
+        i = i + 1i64;
+    }
+    cell.count = (count + take) =>! uint8;
+    if (attach) {
+        g.cells[start + column] = cell;
+        drop mark_damage(g, g.row, column, column + (cell.span => int64));
+    } else if (!(raw put_cluster(g, cell))) {
+        pass raw blank_cell();
+    }
+    pass cell;
+};
+
+pub func:grid_print_cluster = NIL(Grid->:g, fixed uint32[]:scalars) never fails {
+    discard(raw write_cluster(g, scalars));
+    pass NIL;
+};
+
+pub func:grid_write_scalar = Cell(Grid->:g, uint32:scalar) never fails {
+    uint32[1]:cluster = [scalar];
+    pass raw write_cluster(g, cluster[0i64...1i64]);
+};
+
+pub func:grid_print = NIL(Grid->:g, uint32:scalar) never fails {
+    discard(raw grid_write_scalar(g, scalar));
+    pass NIL;
+};
+
+pub func:grid_repeat = NIL(Grid->:g, Cell:cell, int64:count) never fails {
+    if (cell.count == 0u8) { pass NIL; }
+    cell.attributes = g.attributes;
+    while (count > 0i64) decreases count {
+        if (!(raw put_cluster(g, cell))) { pass NIL; }
+        count = count - 1i64;
+    }
+    pass NIL;
+};
+
+pub func:grid_cr = NIL(Grid->:g) never fails {
+    g.column = 0i64;
+    g.pending_wrap = false;
+    g.edge_written = false;
+    pass NIL;
+};
+
+pub func:grid_bs = NIL(Grid->:g) never fails {
+    g.pending_wrap = false;
+    g.edge_written = false;
+    if (g.column > 0i64) { g.column = g.column - 1i64; }
+    pass NIL;
+};
+
+pub func:grid_set_resize_policy = NIL(Grid->:g, ResizePolicy:policy) never fails {
+    g.resize_policy = policy;
+    pass NIL;
+};
+
+func:reset_resize_state = NIL(Grid->:g) never fails {
+    g.margin_top = 0i64;
+    g.margin_bottom = g.height - 1i64;
+    g.saved.row = raw clamp(g.saved.row, 0i64, g.height - 1i64);
+    g.saved.column = raw clamp(g.saved.column, 0i64, g.width - 1i64);
+    g.saved.edge_written = false;
+    g.saved.pending_wrap = false;
+    drop grid_refresh(g);
+    pass NIL;
+};
+
+pub func:grid_refresh = NIL(Grid->:g) never fails {
+    int64:row = 0i64;
+    while (row < g.height) decreases g.height - row {
+        g.damage[row] = Damage{ changed: true, first: 0i64, stop: g.width };
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+// Row numbers here are chronological, independent of the target ring origin.
+struct:ResizePosition = {
+    int64:row;
+    int64:column;
+    int64:cursor_row;
+    int64:cursor_column;
+    bool:cursor_edge;
+};
+
+func:row_content_end = int64(Grid->:g, int64:start) never fails {
+    int64:stop_row = g.width;
+    while (stop_row > 0i64) decreases stop_row {
+        Cell:cell = g.cells[start + stop_row - 1i64];
+        if (cell.count != 0u8 || cell.span != 1u8 || cell.attributes != 0u64) { break; }
+        stop_row = stop_row - 1i64;
+    }
+    pass stop_row;
+};
+
+// A resize may reclaim unused bottom rows, but never skip a cursor row,
+// a styled blank, or any part of a soft-wrapped logical line.
+func:resize_source_end = int64(Grid->:g, int64:minimum) never fails {
+    int64:stop_row = g.height;
+    while (stop_row > minimum && stop_row > g.row + 1i64) decreases stop_row {
+        int64:row = stop_row - 1i64;
+        int64:physical = raw physical_row(g, row);
+        int64:previous = raw physical_row(g, row - 1i64);
+        if (g.wraps[previous] != hard_end || (raw row_content_end(g, physical * g.width)) != 0i64) {
+            break;
+        }
+        stop_row = row;
+    }
+    pass stop_row;
+};
+
+// Advance in the destination ring. Never advance far enough to push the
+// remapped cursor off the top. A rejected advance leaves a hard ending.
+func:resize_advance = bool(Grid->:target, ResizePosition->:out, uint8:link) never fails {
+    int64:next = out.row + 1i64;
+    if (out.cursor_row >= 0i64 && next - out.cursor_row >= target.height) { pass false; }
+    target.wraps[out.row % target.capacity] = link;
+    out.row = next;
+    out.column = 0i64;
+    if (next >= target.capacity) {
+        int64:start = (next % target.capacity) * target.width;
+        target.wraps[next % target.capacity] = hard_end;
+        Cell:blank = raw blank_cell();
+        int64:col = 0i64;
+        while (col < target.width) decreases target.width - col {
+            target.cells[start + col] = blank;
+            col = col + 1i64;
+        }
+    }
+    pass true;
+};
+
+func:resize_anchor = NIL(ResizePosition->:out, int64:width, int64:column) never fails {
+    out.cursor_row = out.row;
+    out.cursor_column = raw clamp(column, 0i64, width - 1i64);
+    out.cursor_edge = (column == width);
+    pass NIL;
+};
+
+func:resize_reflow = NIL(Grid->:g, Grid->:target, ResizePosition->:out) never fails {
+    int64:stop_row = raw resize_source_end(g, 1i64);
+    int64:row = 0i64 - g.history;
+    while (row < stop_row) decreases stop_row - row {
+        int64:physical = raw physical_row(g, row);
+        int64:source = physical * g.width;
+        uint8:link = g.wraps[physical];
+        int64:stop = g.width;
+        if (link == wide_wrap) { stop = stop - 1i64; }
+        if (link == hard_end) { stop = raw row_content_end(g, source); }
+
+        int64:anchor = -1i64;
+        if (row == g.row) {
+            anchor = g.column;
+            if (g.edge_written) { anchor = anchor + 1i64; }
+            if (link == hard_end) { stop = raw clamp(stop, anchor, g.width); }
+        }
+        int64:col = 0i64;
+        while (col < stop) decreases stop - col {
+            Cell:cell = g.cells[source + col];
+            int64:span = cell.span => int64;
+            if (span <= target.width && out.column + span > target.width) {
+                uint8:split = soft_wrap;
+                int64:spacer = -1i64;
+                if (out.column < target.width) {
+                    split = wide_wrap;
+                    spacer = (out.row % target.capacity) * target.width + out.column;
+                }
+                if (!(raw resize_advance(target, out, split))) { pass NIL; }
+                if (spacer >= 0i64 && target.capacity > 1i64) {
+                    Cell:blank = raw blank_cell();
+                    blank.attributes = cell.attributes & (color_mask << background_shift);
+                    target.cells[spacer] = blank;
+                }
+            }
+            if (anchor >= col && anchor < col + span) {
+                int64:column = out.column;
+                if (span <= target.width) { column = column + anchor - col; }
+                drop resize_anchor(out, target.width, column);
+            }
+            if (span <= target.width) {
+                int64:dest = (out.row % target.capacity) * target.width + out.column;
+                target.cells[dest] = cell;
+                if (span == 2i64) { target.cells[dest + 1i64] = g.cells[source + col + 1i64]; }
+                out.column = out.column + span;
+            }
+            col = col + span;
+        }
+        if (anchor >= stop) { drop resize_anchor(out, target.width, out.column); }
+        if (row + 1i64 < stop_row && link == hard_end && !(raw resize_advance(target, out, hard_end))) {
+            pass NIL;
+        }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+func:resize_copy_rows = NIL(Grid->:g, Grid->:target, ResizePosition->:out) never fails {
+    int64:first = 0i64 - g.history;
+    int64:stop_row = g.height;
+    if (g.resize_policy == ResizePolicy.Clip) {
+        stop_row = raw clamp(stop_row, 1i64, target.height);
+    } else if (target.height < g.height) {
+        stop_row = raw resize_source_end(g, target.height);
+    }
+    out.cursor_row = (raw clamp(g.row, 0i64, stop_row - 1i64)) - first;
+    out.cursor_column = raw clamp(g.column, 0i64, target.width - 1i64);
+    if (g.edge_written && g.width < target.width) { out.cursor_column = g.width; }
+    out.cursor_edge = g.edge_written && g.width == target.width && g.row < stop_row;
+    int64:width = raw clamp(g.width, 1i64, target.width);
+    int64:row = first;
+    while (row < stop_row) decreases stop_row - row {
+        int64:physical = raw physical_row(g, row);
+        int64:source = physical * g.width;
+        int64:dest = (out.row % target.capacity) * target.width;
+        int64:stop = width;
+        if (g.cells[source + stop - 1i64].span == 2u8) { stop = stop - 1i64; }
+        int64:col = 0i64;
+        while (col < stop) decreases stop - col {
+            target.cells[dest + col] = g.cells[source + col];
+            col = col + 1i64;
+        }
+        uint8:link = hard_end;
+        if (g.width == target.width) { link = g.wraps[physical]; }
+        if (row + 1i64 < stop_row && !(raw resize_advance(target, out, link))) { pass NIL; }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+pub func:grid_resize = NIL(Grid->:g, int64:new_cols, int64:new_rows) {
+    if (!(raw valid_geometry(new_cols, new_rows))) { fail BadGeometry; }
+    if (new_cols == g.width && new_rows == g.height) {
+        drop reset_resize_state(g);
+        pass NIL;
+    }
+    Grid:target = raw allocate_grid(new_cols, new_rows, g.row_cap, g.byte_cap);
+    ResizePosition:out = ResizePosition{ row: 0i64, column: 0i64, cursor_row: -1i64,
+                                         cursor_column: 0i64, cursor_edge: false };
+    if (g.resize_policy == ResizePolicy.Reflow && new_cols != g.width) {
+        drop resize_reflow(g, @target, @out);
+    } else {
+        drop resize_copy_rows(g, @target, @out);
+    }
+
+    int64:screen = raw clamp(out.row + 1i64 - new_rows, 0i64, out.row);
+    target.top = screen % target.capacity;
+    target.history = raw clamp(screen, 0i64, target.history_cap);
+    target.row = raw clamp(out.cursor_row - screen, 0i64, new_rows - 1i64);
+    target.column = out.cursor_column;
+    target.edge_written = out.cursor_edge;
+    target.pending_wrap = out.cursor_edge && raw grid_mode(g, Mode.Wrap);
+    if (new_cols == g.width) { target.pending_wrap = out.cursor_edge && g.pending_wrap; }
+    target.attributes = g.attributes;
+    target.charset = g.charset;
+    target.modes = g.modes;
+    target.saved = g.saved;
+    target.resize_policy = g.resize_policy;
+    drop reset_resize_state(@target);
+    <-g = move(target);
+    pass NIL;
+};
+
+pub func:grid_resize_pair = NIL(Grid->:primary, Grid->:alternate, int64:width, int64:height) {
+    // If the geometry is invalid, the first resize returns before either grid changes.
+    discard(relay grid_resize(primary, width, height));
+    pass relay grid_resize(alternate, width, height);
+};

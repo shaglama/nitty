@@ -1,0 +1,1292 @@
+[
+  {
+    "name": "01 printable and advance",
+    "basis": "research/08 case 1, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 1, 2], "hex": "61 62 63",
+    "rows": ["abc··"], "history": [],
+    "cursor": [0, 3, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "02a CR after middle-row text",
+    "basis": "research/08 case 2, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 3, 2], "hex": "1b 5b 32 3b 33 48 61 0d",
+    "rows": ["·····", "··a··", "·····"], "history": [],
+    "cursor": [1, 0, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "02b LF keeps column",
+    "basis": "research/08 case 2, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 3, 2], "hex": "1b 5b 32 3b 33 48 61 0a",
+    "rows": ["·····", "··a··", "·····"], "history": [],
+    "cursor": [2, 3, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "03 CUP both defaults, omitted row, explicit HVP",
+    "basis": "research/08 case 3, Nitty-authored, standards-based ECMA-48 (esctest2 CUP reference in research/08)",
+    "size": [5, 2, 2], "hex": "1b 5b 32 3b 34 66 58 1b 5b 3b 33 48 59 1b 5b 48 5a",
+    "rows": ["Z·Y··", "···X·"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "04 EL 0",
+    "basis": "research/08 case 4, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 1, 2], "hex": "61 62 63 64 65 1b 5b 33 47 1b 5b 30 4b",
+    "rows": ["ab···"], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "04 EL 1",
+    "basis": "research/08 case 4, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 1, 2], "hex": "61 62 63 64 65 1b 5b 33 47 1b 5b 31 4b",
+    "rows": ["···de"], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "EL 0 at column one",
+    "basis": "Cycle 2.2b differential oracle, ledger 38 and EL 0 wrap-link precedence ruling in DECISIONS",
+    "size": [2, 2, 2], "hex": "61 62 63 1b 5b 48 1b 5b 4b",
+    "rows": ["··", "c·"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true,
+    "wraps": [0], "modes": 10
+  },
+  {
+    "name": "04 EL 2",
+    "basis": "research/08 case 4, Nitty-authored, standards-based ECMA-48",
+    "size": [5, 1, 2], "hex": "61 62 63 64 65 1b 5b 33 47 1b 5b 32 4b",
+    "rows": ["·····"], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "05 rendition persists, then SGR 0",
+    "basis": "research/08 case 5, Nitty-authored, standards-based ECMA-48",
+    "size": [6, 1, 2], "hex": "1b 5b 31 3b 33 31 3b 34 34 6d 41 42 1b 5b 33 3b 33 32 6d 43 1b 5b 6d 44 1b 5b 36 47",
+    "rows": ["ABCD··"], "history": [],
+    "cursor": [0, 5, false], "replies": [],
+    "bytewise": true,
+    "styles": [[0, 0, 1, 2, 5], [0, 1, 1, 2, 5], [0, 2, 5, 3, 5]]
+  },
+  {
+    "name": "06 ICH default then DCH explicit and default",
+    "basis": "research/08 case 6, Nitty-authored, xterm compatibility choice (paired xterm.js fixtures referenced in research/08)",
+    "size": [6, 1, 2], "hex": "61 62 63 64 65 66 1b 5b 32 47 1b 5b 40 1b 5b 34 47 1b 5b 32 50 1b 5b 50",
+    "rows": ["a·b···"], "history": [],
+    "cursor": [0, 3, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "07 partial region SU",
+    "basis": "research/08 case 7, Nitty-authored, standards-based ECMA-48",
+    "size": [3, 4, 2], "hex": "41 0d 0a 42 0d 0a 43 0d 0a 44 1b 5b 32 3b 33 72 1b 5b 53",
+    "rows": ["A··", "C··", "···", "D··"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true,
+    "margins": [1, 2]
+  },
+  {
+    "name": "08 SCO save and restore",
+    "basis": "research/08 case 8, Nitty-authored, xterm compatibility choice",
+    "size": [4, 2, 2], "hex": "1b 5b 32 3b 33 48 1b 5b 73 1b 5b 48 1b 5b 75 58",
+    "rows": ["····", "··X·"], "history": [],
+    "cursor": [1, 3, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "09 DSR 6 reports the positioned cursor",
+    "basis": "research/08 case 9, Nitty-authored, xterm ctlseqs",
+    "size": [4, 2, 2], "hex": "1b 5b 32 3b 33 48 1b 5b 36 6e",
+    "rows": ["····", "····"], "history": [],
+    "cursor": [1, 2, false], "replies": [27, 91, 50, 59, 51, 82],
+    "bytewise": true
+  },
+  {
+    "name": "10 combining and wide wrap under the Unicode 17 baseline",
+    "basis": "research/08 case 10, Nitty-authored, Unicode 17 width and deferred-wrap compatibility choice from DECISIONS.md",
+    "size": [4, 2, 2], "hex": "61 62 61 cc 81 e7 95 8c",
+    "rows": [["a", "b", "á", "·"], ["界", "›", "·", "·"]], "history": [],
+    "cursor": [1, 2, false], "replies": [],
+    "bytewise": true,
+    "wraps": [0]
+  },
+  {
+    "name": "cursor movement defaults and clipping",
+    "basis": "Nitty-authored, standards-based ECMA-48",
+    "size": [5, 4, 2], "hex": "1b 5b 34 3b 35 48 1b 5b 32 41 1b 5b 30 44 58 1b 5b 42 1b 5b 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 39 43 59 1b 5b 46 5a 1b 5b 45 57",
+    "rows": ["·····", "Z··X·", "W···Y", "·····"], "history": [],
+    "cursor": [2, 1, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "erase display 0 and 1",
+    "basis": "Nitty-authored, standards-based ECMA-48",
+    "size": [3, 3, 2], "hex": "61 62 63 0d 0a 64 65 66 0d 0a 67 68 69 1b 5b 32 3b 32 48 1b 5b 4a 1b 5b 32 3b 31 48 1b 5b 31 4a",
+    "rows": ["···", "···", "···"], "history": [],
+    "cursor": [1, 0, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "erase display 2 and 3",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [4, 2, 2], "hex": "61 62 63 64 0d 0a 45 46 47 48 0d 0a 69 6a 6b 6c 1b 5b 32 4a 1b 5b 33 4a",
+    "rows": ["····", "····"], "history": [],
+    "cursor": [1, 3, true], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "erase uses current background",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [4, 1, 2], "hex": "61 62 63 1b 5b 31 3b 33 31 3b 34 34 6d 1b 5b 32 47 1b 5b 4b",
+    "rows": ["a···"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true,
+    "styles": [[0, 1, 0, 0, 5], [0, 2, 0, 0, 5], [0, 3, 0, 0, 5]],
+    "rendition": [1, 2, 5]
+  },
+  {
+    "name": "IL, DL and SD in partial region",
+    "basis": "Nitty-authored, standards-based ECMA-48",
+    "size": [3, 5, 2], "hex": "41 0d 0a 42 0d 0a 43 0d 0a 44 0d 0a 45 1b 5b 32 3b 34 72 1b 5b 33 3b 32 48 1b 5b 4c 78 1b 5b 4d 1b 5b 54",
+    "rows": ["A··", "···", "B··", "C··", "E··"], "history": [],
+    "cursor": [2, 0, false], "replies": [],
+    "bytewise": true,
+    "margins": [1, 3]
+  },
+  {
+    "name": "IND at bottom, RI at top and NEL",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 2, 2], "hex": "61 1b 44 62 1b 44 63 1b 5b 48 1b 4d 1b 45 78",
+    "rows": ["···", "xb·"], "history": ["a··"],
+    "cursor": [1, 1, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "DEC cursor save preserves rendition and charset",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 2, 2], "hex": "1b 28 30 1b 5b 33 31 6d 1b 5b 32 3b 32 48 1b 37 1b 28 42 1b 5b 6d 1b 5b 48 1b 38 71",
+    "rows": ["···", "·─·"], "history": [],
+    "cursor": [1, 2, false], "replies": [],
+    "bytewise": true,
+    "styles": [[1, 1, 0, 2, 0]],
+    "rendition": [0, 2, 0]
+  },
+  {
+    "name": "origin-relative cursor and margin home",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [4, 5, 2], "hex": "1b 5b 32 3b 34 72 1b 5b 3f 36 68 1b 5b 33 3b 33 48 58 1b 5b 39 39 42 1b 5b 31 47 59 1b 5b 39 39 41 5a 1b 5b 39 39 44 1b 5b 3f 36 6c 57",
+    "rows": ["W···", "·Z··", "····", "Y·X·", "····"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true,
+    "margins": [1, 3]
+  },
+  {
+    "name": "origin stays enabled with valid region change",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 4, 2], "hex": "1b 5b 3f 36 68 1b 5b 32 3b 33 72 1b 5b 39 39 3b 32 48 58",
+    "rows": ["···", "···", "·X·", "···"], "history": [],
+    "cursor": [2, 2, false], "replies": [],
+    "bytewise": true,
+    "margins": [1, 2],
+    "modes": 14
+  },
+  {
+    "name": "margins reject inverted region",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 4, 2], "hex": "1b 5b 32 3b 34 72 1b 5b 32 3b 32 48 1b 5b 34 3b 32 72 58",
+    "rows": ["···", "·X·", "···", "···"], "history": [],
+    "cursor": [1, 2, false], "replies": [],
+    "bytewise": true,
+    "margins": [1, 3]
+  },
+  {
+    "name": "insert and replace modes",
+    "basis": "Nitty-authored, standards-based ECMA-48",
+    "size": [6, 1, 2], "hex": "61 62 63 64 1b 5b 32 47 1b 5b 34 68 58 1b 5b 34 6c 59",
+    "rows": ["aXYcd·"], "history": [],
+    "cursor": [0, 3, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "autowrap off overstrikes margin; re-enabled wraps on subsequent write",
+    "basis": "Nitty-authored, deliberate Nitty choice for when wrapping resumes after DECAWM is re-enabled",
+    "size": [3, 2, 2], "hex": "1b 5b 3f 37 6c 61 62 63 64 1b 5b 3f 37 68 65 66",
+    "rows": ["abe", "f··"], "history": [],
+    "cursor": [1, 1, false], "replies": [],
+    "bytewise": true,
+    "wraps": [0]
+  },
+  {
+    "name": "autowrap disabled drops unfittable wide glyph",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 2, 2], "hex": "1b 5b 3f 37 6c 61 62 e7 95 8c 7a",
+    "rows": ["abz", "···"], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true,
+    "modes": 8
+  },
+  {
+    "name": "visibility, application cursor and application keypad",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [2, 1, 2], "hex": "1b 5b 3f 31 3b 32 35 6c 1b 5b 3f 31 68 1b 3d 1b 5b 3f 32 35 6c",
+    "rows": ["··"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true,
+    "modes": 50
+  },
+  {
+    "name": "normal keypad and cursor restored",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [2, 1, 2], "hex": "1b 5b 3f 31 3b 36 36 68 1b 3e 1b 5b 3f 31 6c",
+    "rows": ["··"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "DEC G0 and G1, SI and SO, unsupported designation",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [10, 1, 2], "hex": "1b 28 30 6c 71 6b 1b 29 30 0e 78 0f 6d 1b 28 41 42 1b 28 42 6a 1b 29 42 0e 71",
+    "rows": ["┌─┐│└Bjq··"], "history": [],
+    "cursor": [0, 8, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "UTF-8 at every split of two, three and four-byte scalars",
+    "basis": "Nitty-authored Unicode 17 baseline",
+    "size": [6, 1, 2], "hex": "c3 a9 e7 95 8c f0 90 90 80",
+    "rows": [["é", "界", "›", "𐐀", "·", "·"]], "history": [],
+    "cursor": [0, 4, false], "replies": [],
+    "splits": [[1], [2], [3], [4], [5], [6], [7], [8]], "bytewise": true
+  },
+  {
+    "name": "invalid UTF-8, BOM and interrupted prefix",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [8, 1, 2], "hex": "41 80 c0 af 42 ed a0 80 43 f4 90 80 80 44 e2 82 45 ef bb bf 46 f0 90",
+    "rows": ["ABCDEF··"], "history": [],
+    "cursor": [0, 6, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "separate combining scalars extend one bounded cell",
+    "basis": "Nitty-authored Unicode 17 cluster bound",
+    "size": [4, 1, 2], "hex": "61 cc 81 cc 80 cc 82 cc 88 62",
+    "rows": [["á̀̂", "b", "·", "·"]], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "SGR set and partial resets",
+    "basis": "Nitty-authored, standards-based ECMA-48",
+    "size": [6, 1, 2], "hex": "1b 5b 31 3b 32 3b 33 3b 34 3b 35 3b 37 3b 38 3b 39 6d 41 1b 5b 32 32 6d 42 1b 5b 32 33 3b 32 34 3b 32 37 3b 32 39 6d 43 1b 5b 32 35 3b 32 38 6d 44 1b 5b 30 6d 45",
+    "rows": ["ABCDE·"], "history": [],
+    "cursor": [0, 5, false], "replies": [],
+    "bytewise": true,
+    "styles": [[0, 0, 255, 0, 0], [0, 1, 252, 0, 0], [0, 2, 80, 0, 0]]
+  },
+  {
+    "name": "SGR palette, bright, direct, and individual defaults",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [6, 1, 2], "hex": "1b 5b 33 38 3b 35 3b 32 35 35 3b 31 30 34 6d 41 1b 5b 33 38 3b 32 3b 31 3b 32 3b 33 3b 34 38 3a 32 3a 3a 34 3a 35 3a 36 6d 42 1b 5b 33 39 6d 43 1b 5b 34 39 6d 44 1b 5b 39 32 3b 34 38 3a 35 3a 34 32 6d 45",
+    "rows": ["ABCDE·"], "history": [],
+    "cursor": [0, 5, false], "replies": [],
+    "bytewise": true,
+    "styles": [[0, 0, 0, 256, 13], [0, 1, 0, 16843267, 17040646], [0, 2, 0, 0, 17040646], [0, 4, 0, 11, 43]],
+    "rendition": [0, 11, 43]
+  },
+  {
+    "name": "malformed SGR colors do not become rendition flags",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [4, 1, 2], "hex": "1b 5b 33 38 3b 32 3b 39 3b 39 30 30 3b 31 3b 33 6d 41 1b 5b 34 38 3b 32 3b 34 3b 35 6d 42 1b 5b 33 38 3a 35 3a 39 39 39 3b 34 6d 43",
+    "rows": ["ABC·"], "history": [],
+    "cursor": [0, 3, false], "replies": [],
+    "bytewise": true,
+    "styles": [[0, 0, 4, 0, 0], [0, 1, 4, 0, 0], [0, 2, 12, 0, 0]],
+    "rendition": [12, 0, 0]
+  },
+  {
+    "name": "OSC 0, 1, 2, both terminators and ignored OSC 8",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 1, 2], "hex": "1b 5d 30 3b 62 6f 74 68 07 1b 5d 32 3b ce bb 1b 5c 1b 5d 31 3b 69 63 6f 6e 07 1b 5d 38 3b 3b 68 74 74 70 73 3a 2f 2f 65 78 61 6d 70 6c 65 2e 6f 72 67 1b 5c 58 1b 5d 38 3b 3b 1b 5c",
+    "rows": ["X··"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true,
+    "title": "λ",
+    "icon": "icon"
+  },
+  {
+    "name": "OSC 0 sets both, OSC 1 can clear one",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [2, 1, 2], "hex": "1b 5d 30 3b 63 61 66 c3 a9 3b 74 61 62 1b 5c 1b 5d 31 3b 07",
+    "rows": ["··"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true,
+    "title": "café;tab"
+  },
+  {
+    "name": "OSC ignores unknown selectors and aborts on another ESC",
+    "basis": "xterm.js 5.5.0 OSC_STRING ESC transition",
+    "size": [3, 1, 2],
+    "hex": "1b 5d 32 3b 69 6e 69 74 69 61 6c 07 1b 5d 36 35 35 33 36 36 36 36 36 36 3b 69 67 6e 6f 72 65 64 07 1b 5d 32 07 1b 5d 32 3b 62 61 64 1b 62 61 64 07 5a",
+    "rows": ["adZ"],
+    "history": [],
+    "cursor": [0, 2, true],
+    "replies": [],
+    "bytewise": true,
+    "title": "initial"
+  },
+  {
+    "name": "mixed supported and dropped queries leave grid and state intact",
+    "basis": "Nitty-authored, xterm ctlseqs and Cycle 1.3 drop rules",
+    "size": [4, 1, 2], "hex": "58 1b 5b 35 6e 1b 5b 3f 36 6e 1b 5b 63 1b 5b 3e 63 1b 5b 3d 63 1b 5b 3f 37 24 70 1b 5b 31 38 74 1b 50 24 71 6d 1b 5c 1b 5d 31 30 3b 3f 1b 5c 59",
+    "rows": ["XY··"], "history": [],
+    "cursor": [0, 2, false],
+    "replies": "\u001b[0n\u001b[?1;2R\u001b[?63;22c\u001b[?7;1$y\u001b[8;1;4t\u001b]10;rgb:c0c0/c0c0/c0c0\u001b\\",
+    "bytewise": true
+  },
+  {
+    "name": "Long CSI still dispatches its final",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [5, 1, 2],
+    "hex": "1b 5b",
+    "repeat": ["1", 48],
+    "suffix": ";1mZ",
+    "rows": ["Z····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "splits": [[1, 2, 49, 50]],
+    "styles": [[0, 0, 1, 0, 0]],
+    "rendition": [1, 0, 0]
+  },
+  {
+    "name": "Long CSI value saturates and dispatches",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [5, 1, 2],
+    "hex": "1b 5b",
+    "repeat": ["1", 62],
+    "suffix": "7$pZ",
+    "rows": ["Z····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": "\u001b[65535;0$y",
+    "splits": [[1, 2, 63, 64]]
+  },
+  {
+    "name": "OSC soft limit drains through split ST",
+    "basis": "Nitty dropped-whole resync decision, DECISIONS 2026-11-29",
+    "size": [5, 1, 2], "hex": "1b 5d 32 3b",
+    "repeat": ["1", 1000], "suffix": ";tail\u001b\\Z",
+    "rows": ["Z····"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "splits": [[1, 4, 1003, 1004], [1, 4, 1004, 1010]]
+  },
+  {
+    "name": "Overflowing OSC drains through split ST",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [5, 1, 2],
+    "hex": "1b 5d 32 3b",
+    "repeat": ["1", 1020],
+    "suffix": "7tail\u001b\\Z",
+    "rows": ["Z····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "splits": [[1, 4, 1023, 1024, 1029, 1030]]
+  },
+  {
+    "name": "CSI too many fields drains whole",
+    "basis": "Nitty dropped-whole resync decision, DECISIONS 2026-11-29",
+    "size": [3, 1, 2], "hex": "1b 5b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 3b 31 6d 5a",
+    "rows": ["Z··"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Dropped ESC intermediate drains to its final",
+    "basis": "Nitty DECISIONS 2026-11-30 and xterm 412",
+    "size": [3, 1, 2],
+    "hex": "1b 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 37 5a",
+    "rows": ["Z··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "DCH and ICH preserve intact wide glyphs and remove split ones",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [6, 1, 2], "hex": "61 e7 95 8c 62 63 1b 5b 33 47 1b 5b 40 1b 5b 32 47 1b 5b 50",
+    "rows": ["a··bc·"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "insert mode shifts wide glyph and its continuation together",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [5, 1, 2], "hex": "e7 95 8c 62 1b 5b 48 1b 5b 34 68 58",
+    "rows": [["X", "界", "›", "b", "·"]], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true,
+    "modes": 11
+  },
+  {
+    "name": "wide edit clipped at right margin clears lead",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 1, 2], "hex": "61 e7 95 8c 1b 5b 48 1b 5b 32 40",
+    "rows": ["··a"], "history": [],
+    "cursor": [0, 0, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "ICH and DCH cancel pending wrap at the right margin",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 2, 2], "hex": "61 62 63 1b 5b 40 1b 5b 32 3b 31 48 64 65 66 1b 5b 50 5a",
+    "rows": ["ab·", "deZ"], "history": [],
+    "cursor": [1, 2, true], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "active CSI executes C0 and can be cancelled or restarted",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [4, 3, 2], "hex": "41 42 1b 5b 32 0d 42 58 1b 5b 32 18 59 1b 5b 32 1b 5b 31 3b 32 48 5a",
+    "rows": ["AZ··", "····", "XY··"], "history": [],
+    "cursor": [0, 2, false], "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Over-limit CSI executes embedded C0 through its final",
+    "basis": "xterm 412 cigtable and Nitty 32-field bound",
+    "size": [4, 1, 2],
+    "hex": "41 1b 5b",
+    "repeat": [";", 32],
+    "suffix": "\r1mZ",
+    "rows": ["Z···"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "splits": [[1, 3, 34, 35, 36, 38]]
+  },
+  {
+    "name": "last OSC payload byte at the soft boundary is valid",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 1, 2], "hex": "1b 5d 32 3b",
+    "repeat": ["a", 998], "suffix": "\u001b\\Z",
+    "rows": ["Z··"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "splits": [[1, 4, 1001, 1002, 1003]],
+    "title_repeat": ["a", 998]
+  },
+  {
+    "name": "oversized OSC leaves previous title intact",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [3, 1, 2], "hex": "1b 5d 32 3b 6b 65 65 70 07 1b 5d 32 3b",
+    "repeat": ["a", 999], "suffix": "\u0007Z",
+    "rows": ["Z··"], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "splits": [[1, 9, 13, 1011, 1012]],
+    "title": "keep"
+  },
+  {
+    "name": "combining at the right edge with wrap disabled",
+    "basis": "Nitty-authored, xterm compatibility choice",
+    "size": [2, 1, 2], "hex": "1b 5b 3f 37 6c 61 62 cc 81",
+    "rows": [["a", "b́"]], "history": [],
+    "cursor": [0, 1, false], "replies": [],
+    "bytewise": true,
+    "modes": 8
+  },
+  {
+    "name": "DA1 with omitted and zero parameters, backed by ANSI color",
+    "basis": "Nitty-authored, xterm ctlseqs DA1 and SGR",
+    "size": [4, 1, 2], "input": "\u001b[c\u001b[31;44mA\u001b[0c",
+    "rows": ["A···"], "history": [],
+    "cursor": [0, 1, false], "replies": "\u001b[?63;22c\u001b[?63;22c",
+    "styles": [[0, 0, 0, 2, 5]], "rendition": [0, 2, 5],
+    "bytewise": true
+  },
+  {
+    "name": "interleaved replies sample the grid in stream order",
+    "basis": "Nitty-authored, xterm ctlseqs DSR and XTWINOPS",
+    "size": [4, 2, 2], "input": "A\u001b[6nB\u001b[5n\u001b[2;4H\u001b[?6n\u001b[18tZ",
+    "rows": ["AB··", "···Z"], "history": [],
+    "cursor": [1, 3, true], "replies": "\u001b[1;2R\u001b[0n\u001b[?2;4R\u001b[8;2;4t",
+    "bytewise": true
+  },
+  {
+    "name": "CPR after full-screen scroll uses screen coordinates",
+    "basis": "Nitty-authored, xterm ctlseqs DSR",
+    "size": [4, 2, 2], "input": "A\r\nB\r\nC\u001b[6n",
+    "rows": ["B···", "C···"], "history": ["A···"],
+    "cursor": [1, 1, false], "replies": "\u001b[2;2R",
+    "bytewise": true
+  },
+  {
+    "name": "both CPR forms respect origin mode and keep pending wrap",
+    "basis": "Nitty-authored, xterm ctlseqs DECOM and DSR, xterm 412 CASE_CPR",
+    "size": [4, 5, 2], "input": "\u001b[3;5r\u001b[?6h\u001b[2;4HX\u001b[6n\u001b[?6n",
+    "rows": ["····", "····", "····", "···X", "····"], "history": [],
+    "modes": 14, "margins": [2, 4],
+    "cursor": [3, 3, true], "replies": "\u001b[2;4R\u001b[?2;4R",
+    "bytewise": true
+  },
+  {
+    "name": "DECRQM samples all carried modes and distinguishes namespaces",
+    "basis": "Nitty-authored, xterm ctlseqs DECRQM and DECNKM",
+    "size": [4, 2, 2],
+    "input": "\u001b[4$p\u001b[4h\u001b[4$p\u001b[?4$p\u001b[7$p\u001b[?7$p\u001b[?25$p\u001b[?1$p\u001b[?6$p\u001b[?1;6h\u001b[?1$p\u001b[?6$p\u001b[?7;25l\u001b[?7$p\u001b[?25$p\u001b[?9999$p",
+    "rows": ["····", "····"], "history": [], "modes": 21,
+    "cursor": [0, 0, false],
+    "replies": "\u001b[4;2$y\u001b[4;1$y\u001b[?4;0$y\u001b[7;0$y\u001b[?7;1$y\u001b[?25;1$y\u001b[?1;2$y\u001b[?6;2$y\u001b[?1;1$y\u001b[?6;1$y\u001b[?7;2$y\u001b[?25;2$y\u001b[?9999;0$y",
+    "bytewise": true
+  },
+  {
+    "name": "keypad aliases and bracketed paste share reported core state",
+    "basis": "Nitty-authored, xterm ctlseqs DECKPAM, DECKPNM, DECNKM and bracketed paste",
+    "size": [4, 2, 2],
+    "input": "\u001b[?66$p\u001b=\u001b[?66$p\u001b[?66l\u001b[?66$p\u001b[?66h\u001b>\u001b[?66$p\u001b[?2004$p\u001b[?2004h\u001b[?2004$p\u001b[?2004l\u001b[?2004$p\u001b[?2004h",
+    "rows": ["····", "····"], "history": [], "modes": 74,
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?66;2$y\u001b[?66;1$y\u001b[?66;2$y\u001b[?66;2$y\u001b[?2004;2$y\u001b[?2004;1$y\u001b[?2004;2$y",
+    "bytewise": true
+  },
+  {
+    "name": "full reply queue drops whole replies and keeps parsing",
+    "basis": "Nitty-authored, Cycle 1.3 queue policy",
+    "size": [4, 2, 2], "reply_capacity": 10, "reply_drops": 3,
+    "input": "\u001b[6nA\u001b[?6n\u001b[5nB\u001b[6n\u001b[5nC",
+    "rows": ["ABC·", "····"], "history": [],
+    "cursor": [0, 3, false], "replies": "\u001b[1;1R\u001b[0n",
+    "bytewise": true
+  },
+  {
+    "name": "unsupported and malformed queries are silent among supported replies",
+    "basis": "Nitty-authored, Cycle 1.3 drop rules and Cycle 3.5",
+    "size": [4, 2, 2],
+    "input": "\u001b[>c\u001b[=c\u001b[2c\u001b[?5n\u001b[6;1n\u001b[6:n\u001b[4$$p\u001b[4$5p\u001b[$4p\u001b[4$h\u001b[4;1$p\u001b[14t\u001b[19t\u001b[18$t\u001bP$qm\u001b\\\u001bP+q436f\u001b\\\u001b]4;1;?\u0007\u001b]10;?\u001b\\\u001b]11;?\u0007\u001b]12;?\u0007X\u001b[5n",
+    "rows": ["X···", "····"], "history": [],
+    "cursor": [0, 1, false],
+    "replies": "\u001b]10;rgb:c0c0/c0c0/c0c0\u001b\\\u001b]11;rgb:0000/0000/0000\u0007\u001b[0n",
+    "bytewise": true
+  },
+  {
+    "name": "default colour replies are queued whole at capacity",
+    "basis": "Nitty-authored, bounded reply queue",
+    "size": [4, 2, 0], "reply_capacity": 26, "reply_drops": 1,
+    "input": "\u001b]10;?;?\u001b\\",
+    "rows": ["····", "····"], "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b]10;rgb:c0c0/c0c0/c0c0\u001b\\",
+    "bytewise": true
+  },
+  {
+    "name": "default colour queries share the CSI reply queue",
+    "basis": "Nitty-authored, XTerm OSC 10/11 and Cycle 3.5",
+    "size": [4, 2, 0],
+    "input": "\u001b]10;?;?\u001b\\\u001b[6n\u001b]11;?\u0007",
+    "rows": ["····", "····"], "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b]10;rgb:c0c0/c0c0/c0c0\u001b\\\u001b]11;rgb:0000/0000/0000\u001b\\\u001b[1;1R\u001b]11;rgb:0000/0000/0000\u0007",
+    "bytewise": true
+  },
+  {
+    "name": "reply parameters preserve internal zeros and five-digit mode numbers",
+    "basis": "Nitty-authored, xterm ctlseqs CPR, XTWINOPS and DECRQM",
+    "size": [12, 1, 0], "input": "\u001b[10G\u001b[6n\u001b[18t\u001b[?60005$p",
+    "rows": ["············"], "history": [],
+    "cursor": [0, 9, false], "replies": "\u001b[1;10R\u001b[8;1;12t\u001b[?60005;0$y",
+    "bytewise": true
+  },
+  {
+    "name": "47 preserves primary history, pending wrap and rendition",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [3, 2, 4],
+    "input": "old\r\n\u001b[31mabcDEF\u001b[?47h\u001b[32mx\r\ny\r\nz\r\nw\u001b[?47l\u001b[6n",
+    "rows": ["abc", "DEF"],
+    "history": ["old"],
+    "cursor": [1, 2, true],
+    "replies": "\u001b[2;3R",
+    "rendition": [0, 2, 0],
+    "styles": [[0, 0, 0, 2, 0], [0, 1, 0, 2, 0], [0, 2, 0, 2, 0], [1, 0, 0, 2, 0], [1, 1, 0, 2, 0], [1, 2, 0, 2, 0]],
+    "wraps": [0],
+    "bytewise": true
+  },
+  {
+    "name": "alternate scrolling keeps no history",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [3, 2, 7],
+    "input": "old\r\nrow\r\nnew\u001b[?47ha\r\nb\r\nc\r\nd\u001b[6n",
+    "rows": ["c··", "d··"],
+    "history": [],
+    "cursor": [1, 1, false],
+    "replies": "\u001b[2;2R"
+  },
+  {
+    "name": "47 retains the alternate viewport and cursor",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "\u001b[?47hxy\u001b[?47lP\u001b[?47hz\u001b[6n",
+    "rows": ["xyz·", "····"],
+    "history": [],
+    "cursor": [0, 3, false],
+    "replies": "\u001b[1;4R",
+    "bytewise": true
+  },
+  {
+    "name": "1047 clears on exit and does not clear on entry",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "\u001b[?47hxy\u001b[?47l\u001b[?1047h\u001b[6n\u001b[?1047l\u001b[?47h",
+    "rows": ["····", "····"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[1;3R",
+    "bytewise": true
+  },
+  {
+    "name": "1049 clears on entry and saves primary cursor independently of alternate saves",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "\u001b[?47hxy\u001b[?47lA\u001b7\u001b[2;3H\u001b[31m\u001b[?1049h\u001b[6nZ\u001b7\u001b[?1049l\u001b[6n\u001b[1;1H\u001b8B",
+    "rows": ["A···", "··B·"],
+    "history": [],
+    "cursor": [1, 3, false],
+    "replies": "\u001b[1;1R\u001b[2;3R",
+    "rendition": [0, 2, 0],
+    "styles": [[1, 2, 0, 2, 0]],
+    "bytewise": true
+  },
+  {
+    "name": "1049 entry clears retained alternate content",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "\u001b[?47hxy\u001b[?47l\u001b[?1049hQ\u001b[6n",
+    "rows": ["Q···", "····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": "\u001b[1;2R"
+  },
+  {
+    "name": "1048 saves and restores only the active screen cursor and rendition",
+    "basis": "XTerm ctlseqs DECSET/DECRST, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "A\u001b[31m\u001b[?1048h\u001b[2;3H\u001b[32mB\u001b[?1048lC\u001b[?47$p\u001b[?1048$p",
+    "rows": ["AC··", "··B·"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "\u001b[?47;2$y\u001b[?1048;1$y",
+    "rendition": [0, 2, 0],
+    "styles": [[0, 1, 0, 2, 0], [1, 2, 0, 3, 0]],
+    "bytewise": true
+  },
+  {
+    "name": "duplicate enters and out-of-screen exits are inert",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "P\u001b7Q\u001b[?1049l\u001b[?1047l\u001b[?47l\u001b[?47hx\u001b[?1049;1047;47hy\u001b[?47l\u001b[6n\u001b[?47h",
+    "rows": ["xy··", "····"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "\u001b[1;3R",
+    "bytewise": true
+  },
+  {
+    "name": "screen aliases report the active screen and reverse video is shared",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "P\u001b[?5$p\u001b[?47$p\u001b[?1049$p\u001b[?1047h\u001b[?47$p\u001b[?1049$p\u001b[?1047$p\u001b[?5h\u001b[?5$p\u001b[?47l\u001b[?5$p\u001b[?1047$p\u001b[?5l\u001b[?5$p",
+    "rows": ["P···", "····"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": "\u001b[?5;2$y\u001b[?47;2$y\u001b[?1049;2$y\u001b[?47;1$y\u001b[?1049;1$y\u001b[?1047;1$y\u001b[?5;1$y\u001b[?5;1$y\u001b[?1047;2$y\u001b[?5;2$y",
+    "bytewise": true
+  },
+  {
+    "name": "mode lists resolve left-to-right, origin and wrap are screen-local, title is shared",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [4, 3, 3],
+    "input": "\u001b[?47;6;5h\u001b[?7l\u001b]2;alternate\u0007\u001b[?1047;25l\u001b[?6$p\u001b[?7$p\u001b[?25$p\u001b[?5$p\u001b[?47h\u001b[?6$p\u001b[?7$p\u001b[?25$p",
+    "rows": ["····", "····", "····"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?6;2$y\u001b[?7;1$y\u001b[?25;2$y\u001b[?5;1$y\u001b[?6;1$y\u001b[?7;2$y\u001b[?25;2$y",
+    "modes": 132,
+    "title": "alternate",
+    "bytewise": true
+  },
+  {
+    "name": "live and saved charset are isolated by screen",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [5, 1, 3],
+    "input": "\u001b(0\u001b7\u001b[?47h\u001b8q\u001b(0\u001b7\u001b(B\u001b[?47l\u001b8q\u001b[?47h\u001b8\u001b[2Gq",
+    "rows": ["q─···"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "",
+    "bytewise": true
+  },
+  {
+    "name": "deferred mouse and focus modes drop with unrecognized reports",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [3, 1, 1],
+    "input": "\u001b[?9;1000;1001;1002;1003;1004;1005;1006;1015;1016h\u001b[?9$p\u001b[?1000$p\u001b[?1001$p\u001b[?1002$p\u001b[?1003$p\u001b[?1004$p\u001b[?1005$p\u001b[?1006$p\u001b[?1015$p\u001b[?1016$p\u001b[20h\u001b[20$pA",
+    "rows": ["A··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": "\u001b[?9;0$y\u001b[?1000;0$y\u001b[?1001;0$y\u001b[?1002;0$y\u001b[?1003;0$y\u001b[?1004;0$y\u001b[?1005;0$y\u001b[?1006;0$y\u001b[?1015;0$y\u001b[?1016;0$y\u001b[20;0$y"
+  },
+  {
+    "name": "1048 and 47 keep the primary saved cursor and charset independent",
+    "basis": "Nitty screen-state compatibility choice, Nitty-authored",
+    "size": [4, 2, 3],
+    "input": "\u001b(0\u001b[2;2H\u001b[?1048h\u001b(B\u001b[?47;1048h\u001b(0\u001b[2;3H\u001b[?1048lq\u001b[6n\u001b[?47;1048lq\u001b[6n",
+    "rows": ["····", "·─··"],
+    "history": [],
+    "cursor": [1, 2, false],
+    "replies": "\u001b[1;2R\u001b[2;3R",
+    "bytewise": true
+  },
+  {
+    "name": "alternate stays at zero history through 48 scrolls",
+    "basis": "XTerm alternate-screen buffer, Nitty-authored",
+    "size": [2, 2, 10],
+    "input": "\u001b[?47h",
+    "repeat": ["x\r\n", 49],
+    "suffix": "\u001b[6n",
+    "rows": ["x·", "··"],
+    "history": [],
+    "cursor": [1, 0, false],
+    "replies": "\u001b[2;1R"
+  },
+  {
+    "name": "04 styled EL 0 retains only background on erased cells",
+    "basis": "research/08 case 4, Nitty-authored, ECMA-48 erase range and Nitty background-color erase rule",
+    "size": [5, 1, 2],
+    "hex": "1b 5b 31 3b 33 31 3b 34 34 6d 61 62 63 64 65 1b 5b 33 47 1b 5b 30 4b",
+    "rows": ["ab···"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "",
+    "rendition": [1, 2, 5],
+    "styles": [[0, 0, 1, 2, 5], [0, 1, 1, 2, 5], [0, 2, 0, 0, 5], [0, 3, 0, 0, 5], [0, 4, 0, 0, 5]],
+    "bytewise": true
+  },
+  {
+    "name": "04 styled EL 1 retains only background on erased cells",
+    "basis": "research/08 case 4, Nitty-authored, ECMA-48 erase range and Nitty background-color erase rule",
+    "size": [5, 1, 2],
+    "hex": "1b 5b 31 3b 33 31 3b 34 34 6d 61 62 63 64 65 1b 5b 33 47 1b 5b 31 4b",
+    "rows": ["···de"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "",
+    "rendition": [1, 2, 5],
+    "styles": [[0, 0, 0, 0, 5], [0, 1, 0, 0, 5], [0, 2, 0, 0, 5], [0, 3, 1, 2, 5], [0, 4, 1, 2, 5]],
+    "bytewise": true
+  },
+  {
+    "name": "04 styled EL 2 retains only background on erased cells",
+    "basis": "research/08 case 4, Nitty-authored, ECMA-48 erase range and Nitty background-color erase rule",
+    "size": [5, 1, 2],
+    "hex": "1b 5b 31 3b 33 31 3b 34 34 6d 61 62 63 64 65 1b 5b 33 47 1b 5b 32 4b",
+    "rows": ["·····"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": "",
+    "rendition": [1, 2, 5],
+    "styles": [[0, 0, 0, 0, 5], [0, 1, 0, 0, 5], [0, 2, 0, 0, 5], [0, 3, 0, 0, 5], [0, 4, 0, 0, 5]],
+    "bytewise": true
+  },
+  {
+    "name": "06 ICH explicit count shifts the surviving cells and preserves the cursor",
+    "basis": "research/08 case 6, Nitty-authored, ECMA-48 ICH and xterm.js edit behavior",
+    "size": [6, 1, 2],
+    "hex": "61 62 63 64 65 66 1b 5b 32 47 1b 5b 32 40",
+    "rows": ["a··bcd"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": "",
+    "bytewise": true
+  },
+  {
+    "name": "styled application redraw with origin-relative cursor and ordered status replies",
+    "basis": "research/08 Alacritty v0.15.1 recording coverage (style, editing, origin and redraw); Nitty-authored equivalent using ECMA-48 and XTerm CPR",
+    "size": [5, 4, 2],
+    "hex": "48 45 41 44 0d 0a 6f 6c 64 0d 0a 6d 6f 72 65 0d 0a 54 41 49 4c 1b 5b 32 3b 33 72 1b 5b 3f 36 68 1b 5b 31 3b 33 32 6d 4e 45 57 1b 5b 30 6d 1b 5b 4b 1b 5b 36 6e 1b 5b 32 3b 32 48 1b 5b 32 50 1b 5b 35 6e",
+    "rows": ["HEAD·", "NEW··", "me···", "TAIL·"],
+    "history": [],
+    "cursor": [2, 1, false],
+    "replies": "\u001b[1;4R\u001b[0n",
+    "modes": 14,
+    "margins": [1, 2],
+    "styles": [[1, 0, 1, 3, 0], [1, 1, 1, 3, 0], [1, 2, 1, 3, 0]],
+    "bytewise": true
+  },
+  {
+    "name": "ANSI deferred and dropped modes report 0 across set and reset",
+    "basis": "Cycle 1.5 mode inventory, Nitty-authored compatibility policy",
+    "size": [2, 1, 0],
+    "hex": "1b 5b 30 3b 32 3b 37 3b 31 32 3b 32 30 3b 36 35 35 33 35 68 1b 5b 30 24 70 1b 5b 32 24 70 1b 5b 37 24 70 1b 5b 31 32 24 70 1b 5b 32 30 24 70 1b 5b 36 35 35 33 35 24 70 1b 5b 30 3b 32 3b 37 3b 31 32 3b 32 30 3b 36 35 35 33 35 6c 1b 5b 30 24 70 1b 5b 32 24 70 1b 5b 37 24 70 1b 5b 31 32 24 70 1b 5b 32 30 24 70 1b 5b 36 35 35 33 35 24 70",
+    "rows": ["··"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[0;0$y\u001b[2;0$y\u001b[7;0$y\u001b[12;0$y\u001b[20;0$y\u001b[65535;0$y\u001b[0;0$y\u001b[2;0$y\u001b[7;0$y\u001b[12;0$y\u001b[20;0$y\u001b[65535;0$y",
+    "reply_capacity": 384,
+    "reply_drops": 0,
+    "splits": [[20, 56]]
+  },
+  {
+    "name": "DEC legacy, geometry and screen-permission modes report 0 across set and reset",
+    "basis": "Cycle 1.5 mode inventory, Nitty-authored compatibility policy",
+    "size": [2, 1, 0],
+    "hex": "1b 5b 3f 30 3b 32 3b 33 3b 34 3b 34 35 3b 36 39 3b 39 35 68 1b 5b 3f 31 30 34 35 3b 31 30 34 36 3b 36 35 35 33 35 68 1b 5b 3f 30 24 70 1b 5b 3f 32 24 70 1b 5b 3f 33 24 70 1b 5b 3f 34 24 70 1b 5b 3f 34 35 24 70 1b 5b 3f 36 39 24 70 1b 5b 3f 39 35 24 70 1b 5b 3f 31 30 34 35 24 70 1b 5b 3f 31 30 34 36 24 70 1b 5b 3f 36 35 35 33 35 24 70 1b 5b 3f 30 3b 32 3b 33 3b 34 3b 34 35 3b 36 39 3b 39 35 6c 1b 5b 3f 31 30 34 35 3b 31 30 34 36 3b 36 35 35 33 35 6c 1b 5b 3f 30 24 70 1b 5b 3f 32 24 70 1b 5b 3f 33 24 70 1b 5b 3f 34 24 70 1b 5b 3f 34 35 24 70 1b 5b 3f 36 39 24 70 1b 5b 3f 39 35 24 70 1b 5b 3f 31 30 34 35 24 70 1b 5b 3f 31 30 34 36 24 70 1b 5b 3f 36 35 35 33 35 24 70",
+    "rows": ["··"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?0;0$y\u001b[?2;0$y\u001b[?3;0$y\u001b[?4;0$y\u001b[?45;0$y\u001b[?69;0$y\u001b[?95;0$y\u001b[?1045;0$y\u001b[?1046;0$y\u001b[?65535;0$y\u001b[?0;0$y\u001b[?2;0$y\u001b[?3;0$y\u001b[?4;0$y\u001b[?45;0$y\u001b[?69;0$y\u001b[?95;0$y\u001b[?1045;0$y\u001b[?1046;0$y\u001b[?65535;0$y",
+    "reply_capacity": 384,
+    "reply_drops": 0,
+    "splits": [[39, 112]]
+  },
+  {
+    "name": "DEC deferred keyboard and presentation modes report 0 across set and reset",
+    "basis": "Cycle 1.5 mode inventory, Nitty-authored compatibility policy",
+    "size": [2, 1, 0],
+    "hex": "1b 5b 3f 38 3b 31 32 3b 31 33 3b 31 34 3b 36 37 3b 31 30 33 34 3b 31 30 33 35 68 1b 5b 3f 31 30 33 36 3b 31 30 33 37 3b 31 30 33 38 3b 31 30 33 39 3b 31 30 35 30 3b 31 30 35 31 3b 31 30 35 32 68 1b 5b 3f 31 30 35 33 3b 31 30 36 30 3b 31 30 36 31 3b 32 30 32 36 68 1b 5b 3f 38 24 70 1b 5b 3f 31 32 24 70 1b 5b 3f 31 33 24 70 1b 5b 3f 31 34 24 70 1b 5b 3f 36 37 24 70 1b 5b 3f 31 30 33 34 24 70 1b 5b 3f 31 30 33 35 24 70 1b 5b 3f 31 30 33 36 24 70 1b 5b 3f 31 30 33 37 24 70 1b 5b 3f 31 30 33 38 24 70 1b 5b 3f 31 30 33 39 24 70 1b 5b 3f 31 30 35 30 24 70 1b 5b 3f 31 30 35 31 24 70 1b 5b 3f 31 30 35 32 24 70 1b 5b 3f 31 30 35 33 24 70 1b 5b 3f 31 30 36 30 24 70 1b 5b 3f 31 30 36 31 24 70 1b 5b 3f 32 30 32 36 24 70 1b 5b 3f 38 3b 31 32 3b 31 33 3b 31 34 3b 36 37 3b 31 30 33 34 3b 31 30 33 35 6c 1b 5b 3f 31 30 33 36 3b 31 30 33 37 3b 31 30 33 38 3b 31 30 33 39 3b 31 30 35 30 3b 31 30 35 31 3b 31 30 35 32 6c 1b 5b 3f 31 30 35 33 3b 31 30 36 30 3b 31 30 36 31 3b 32 30 32 36 6c 1b 5b 3f 38 24 70 1b 5b 3f 31 32 24 70 1b 5b 3f 31 33 24 70 1b 5b 3f 31 34 24 70 1b 5b 3f 36 37 24 70 1b 5b 3f 31 30 33 34 24 70 1b 5b 3f 31 30 33 35 24 70 1b 5b 3f 31 30 33 36 24 70 1b 5b 3f 31 30 33 37 24 70 1b 5b 3f 31 30 33 38 24 70 1b 5b 3f 31 30 33 39 24 70 1b 5b 3f 31 30 35 30 24 70 1b 5b 3f 31 30 35 31 24 70 1b 5b 3f 31 30 35 32 24 70 1b 5b 3f 31 30 35 33 24 70 1b 5b 3f 31 30 36 30 24 70 1b 5b 3f 31 30 36 31 24 70 1b 5b 3f 32 30 32 36 24 70",
+    "rows": ["··"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?8;0$y\u001b[?12;0$y\u001b[?13;0$y\u001b[?14;0$y\u001b[?67;0$y\u001b[?1034;0$y\u001b[?1035;0$y\u001b[?1036;0$y\u001b[?1037;0$y\u001b[?1038;0$y\u001b[?1039;0$y\u001b[?1050;0$y\u001b[?1051;0$y\u001b[?1052;0$y\u001b[?1053;0$y\u001b[?1060;0$y\u001b[?1061;0$y\u001b[?2026;0$y\u001b[?8;0$y\u001b[?12;0$y\u001b[?13;0$y\u001b[?14;0$y\u001b[?67;0$y\u001b[?1034;0$y\u001b[?1035;0$y\u001b[?1036;0$y\u001b[?1037;0$y\u001b[?1038;0$y\u001b[?1039;0$y\u001b[?1050;0$y\u001b[?1051;0$y\u001b[?1052;0$y\u001b[?1053;0$y\u001b[?1060;0$y\u001b[?1061;0$y\u001b[?2026;0$y",
+    "reply_capacity": 384,
+    "reply_drops": 0,
+    "splits": [[88, 239]]
+  },
+  {
+    "name": "DEC deferred mouse variants report 0 across set and reset",
+    "basis": "Cycle 1.5 mode inventory, Nitty-authored compatibility policy",
+    "size": [2, 1, 0],
+    "hex": "1b 5b 3f 39 3b 31 30 30 30 3b 31 30 30 31 3b 31 30 30 32 3b 31 30 30 33 3b 31 30 30 34 3b 31 30 30 35 68 1b 5b 3f 31 30 30 36 3b 31 30 30 37 3b 31 30 31 35 3b 31 30 31 36 68 1b 5b 3f 39 24 70 1b 5b 3f 31 30 30 30 24 70 1b 5b 3f 31 30 30 31 24 70 1b 5b 3f 31 30 30 32 24 70 1b 5b 3f 31 30 30 33 24 70 1b 5b 3f 31 30 30 34 24 70 1b 5b 3f 31 30 30 35 24 70 1b 5b 3f 31 30 30 36 24 70 1b 5b 3f 31 30 30 37 24 70 1b 5b 3f 31 30 31 35 24 70 1b 5b 3f 31 30 31 36 24 70 1b 5b 3f 39 3b 31 30 30 30 3b 31 30 30 31 3b 31 30 30 32 3b 31 30 30 33 3b 31 30 30 34 3b 31 30 30 35 6c 1b 5b 3f 31 30 30 36 3b 31 30 30 37 3b 31 30 31 35 3b 31 30 31 36 6c 1b 5b 3f 39 24 70 1b 5b 3f 31 30 30 30 24 70 1b 5b 3f 31 30 30 31 24 70 1b 5b 3f 31 30 30 32 24 70 1b 5b 3f 31 30 30 33 24 70 1b 5b 3f 31 30 30 34 24 70 1b 5b 3f 31 30 30 35 24 70 1b 5b 3f 31 30 30 36 24 70 1b 5b 3f 31 30 30 37 24 70 1b 5b 3f 31 30 31 35 24 70 1b 5b 3f 31 30 31 36 24 70",
+    "rows": ["··"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?9;0$y\u001b[?1000;0$y\u001b[?1001;0$y\u001b[?1002;0$y\u001b[?1003;0$y\u001b[?1004;0$y\u001b[?1005;0$y\u001b[?1006;0$y\u001b[?1007;0$y\u001b[?1015;0$y\u001b[?1016;0$y\u001b[?9;0$y\u001b[?1000;0$y\u001b[?1001;0$y\u001b[?1002;0$y\u001b[?1003;0$y\u001b[?1004;0$y\u001b[?1005;0$y\u001b[?1006;0$y\u001b[?1007;0$y\u001b[?1015;0$y\u001b[?1016;0$y",
+    "reply_capacity": 384,
+    "reply_drops": 0,
+    "splits": [[58, 154]]
+  },
+ {
+  "name": "Duet A: APC longer than 64 bytes is swallowed through its ST",
+  "basis": "xterm 412 sos_table and xterm.js 5.5.0 SOS_PM_APC_STRING: string content is ignored to the terminator, never printed",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b_GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u001b\\Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet B: OSC 52 longer than 1024 bytes is swallowed through its BEL",
+  "basis": "xterm 412 and xterm.js 5.5.0 (OSC payload limit 10,000,000, over-limit payload is discarded, not printed)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b]52;c;QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\u0007Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet C: ESC restarts a malformed CSI",
+  "basis": "xterm 412 cigtable (ESC -> CASE_ESC) and xterm.js 5.5.0 anywhere rule (ESC -> ESCAPE)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b[1>\u001b[2CZ",
+  "rows": [
+   "··Z··"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   3,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet D: CAN cancels a malformed CSI",
+  "basis": "xterm 412 cigtable (CAN -> CASE_CAN) and xterm.js 5.5.0 anywhere rule (CAN -> GROUND)",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "\u001b[1>\u0018Z",
+  "rows": [
+   "Z····"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet E: CR executes inside a malformed CSI",
+  "basis": "xterm 412 cigtable (CR -> CASE_CR) and xterm.js 5.5.0 CSI_IGNORE executes C0",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "input": "AB\u001b[1>\r;mZ",
+  "rows": [
+   "ZB···"
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   1,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+ {
+  "name": "Duet F: ZERO WIDTH SPACE takes no column",
+  "basis": "xterm 412 wcwidth.c (Cf and U+200B have width 0); DECISIONS 2026-11-29 calls the baseline xterm-compatible",
+  "size": [
+   5,
+   1,
+   2
+  ],
+  "hex": "61 e2 80 8b 62",
+  "rows": [
+   [
+    "a​",
+    "b",
+    "·",
+    "·",
+    "·"
+   ]
+  ],
+  "history": [],
+  "cursor": [
+   0,
+   2,
+   false
+  ],
+  "replies": [],
+  "bytewise": true
+ },
+  {
+    "name": "Long ignored P string drains to ST and ignores BEL",
+    "basis": "xterm 412 sos_table and Nitty F1 ruling",
+    "size": [3, 1, 2],
+    "input": "\u001bPaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0007B\u001b\\Z",
+    "rows": ["Z··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Long ignored X string drains to ST and ignores BEL",
+    "basis": "xterm 412 sos_table and Nitty F1 ruling",
+    "size": [3, 1, 2],
+    "input": "\u001bXaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0007B\u001b\\Z",
+    "rows": ["Z··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Long ignored ^ string drains to ST and ignores BEL",
+    "basis": "xterm 412 sos_table and Nitty F1 ruling",
+    "size": [3, 1, 2],
+    "input": "\u001b^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0007B\u001b\\Z",
+    "rows": ["Z··"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Long ignored string cancels on SUB and restarts on ESC",
+    "basis": "xterm 412 sos_table CAN/SUB/ESC transitions",
+    "size": [5, 1, 2],
+    "input": "\u001bPaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u001aA\u001bXaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u001b[3CZ",
+    "rows": ["A···Z"],
+    "history": [],
+    "cursor": [0, 4, true],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Long dropped OSC can restart CSI and cancel on CAN",
+    "basis": "xterm.js 5.5.0 OSC_STRING transitions",
+    "size": [5, 1, 2],
+    "input": "\u001b]52;",
+    "rows": ["··AZ·"],
+    "history": [],
+    "cursor": [0, 4, false],
+    "replies": [],
+    "bytewise": true,
+    "repeat": ["a", 1100],
+    "suffix": "\u001b[2CA\u001b]52;discarded\u0018Z"
+  },
+  {
+    "name": "Discarded ESC intermediates execute BS and SUB and can restart",
+    "basis": "xterm.js 5.5.0 anywhere rule and xterm 412 drop-control ruling",
+    "size": [5, 1, 2],
+    "input": "AB\u001b  \b7\u001b  \u001aC\u001b  \u001b[2CZ",
+    "rows": ["AC··Z"],
+    "history": [],
+    "cursor": [0, 4, true],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Dropped CSI executes HT, VT, LF, FF, SO, SI and SUB",
+    "basis": "xterm 412 cigtable, HT grid default, and DEC graphics G1",
+    "size": [11, 4, 2],
+    "input": "\u001b)0\u001b[1>\t\u000b\n\f\u000emx\u001b[1>\u000fmx\u001b[1>\u001aZ",
+    "rows": ["···········", "···········", "···········", "········│xZ"],
+    "history": [],
+    "cursor": [3, 10, true],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "ZWNJ, ZWJ and WORD JOINER join the preceding base",
+    "basis": "Unicode 17 Cf and Nitty F3 ruling",
+    "size": [4, 1, 2],
+    "hex": "61 e2 80 8c 62 e2 80 8d 63 e2 81 a0 64",
+    "rows": [["a‌", "b‍", "c⁠", "d"]],
+    "history": [],
+    "cursor": [0, 3, true],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Duet full truecolour SGR applies all supported fields",
+    "basis": "Duet PR #21 R2 and xterm SGR truecolour; underline colour has no Cycle 1 storage",
+    "size": [2, 1, 2],
+    "input": "\u001b[0;1;3;4;38;2;255;255;255;48;2;255;255;255;58;2;255;255;255mZ",
+    "rows": ["Z·"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true,
+    "styles": [[0, 0, 13, 33554431, 33554431]],
+    "rendition": [13, 33554431, 33554431]
+  },
+  {
+    "name": "HTS and TBC edit terminal-wide stops for HT and CBT",
+    "basis": "xterm 412 CASE_HTS, CASE_TBC, CASE_CBT and tabs.c",
+    "size": [12, 2, 2],
+    "input": "\u001b[5G\u001bH\r\tA\tB\u001b[9G\u001b[ZC\u001b[5G\u001b[g\r\tD\u001b[3g\r\tE\u001b[3ZF",
+    "rows": ["F···C···D··E", "············"],
+    "history": [],
+    "cursor": [0, 1, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "Custom tabs are shared across the alternate screen",
+    "basis": "xterm 412 terminal-wide tabs in TabToNextStop",
+    "size": [8, 1, 2],
+    "input": "\u001b[4G\u001bH\u001b[?47h\tZ",
+    "rows": ["···Z····"],
+    "history": [],
+    "cursor": [0, 4, false],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "ECH erases both halves of a touched wide glyph in current background",
+    "basis": "xterm 412 do_erase_char/ClearRight and Nitty split-cell erase rule",
+    "size": [5, 1, 2],
+    "hex": "41 e7 95 8c 42 1b 5b 33 47 1b 5b 34 34 6d 1b 5b 58",
+    "rows": ["A··B·"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": [],
+    "bytewise": true,
+    "styles": [[0, 1, 0, 0, 5], [0, 2, 0, 0, 5]],
+    "rendition": [0, 0, 5]
+  },
+  {
+    "name": "ECH clips at the right edge and clears pending wrap",
+    "basis": "xterm 412 ClearRight bounds erasure and resets wrap",
+    "size": [3, 1, 2],
+    "input": "ABC\u001b[999XZ",
+    "rows": ["ABZ"],
+    "history": [],
+    "cursor": [0, 2, true],
+    "replies": [],
+    "bytewise": true
+  },
+  {
+    "name": "VPA uses origin-relative row and preserves column",
+    "basis": "xterm 412 CASE_VPA and CursorSet",
+    "size": [4, 5, 2],
+    "input": "\u001b[2;4r\u001b[?6h\u001b[3G\u001b[99dZ",
+    "rows": ["····", "····", "····", "··Z·", "····"],
+    "history": [],
+    "cursor": [3, 3, false],
+    "replies": [],
+    "bytewise": true,
+    "margins": [1, 3],
+    "modes": 14
+  },
+  {
+    "name": "REP repeats a wide cluster with its combining mark through wrap",
+    "basis": "xterm.js 5.5.0 repeatPrecedingCharacter and Nitty cluster policy",
+    "size": [4, 2, 2],
+    "hex": "e7 95 8c cc 81 1b 5b 32 62",
+    "rows": [["界́", "›", "界́", "›"], ["界́", "›", "·", "·"]],
+    "history": [],
+    "cursor": [1, 2, false],
+    "replies": [],
+    "bytewise": true,
+    "wraps": [0]
+  },
+  {
+    "name": "REP defaults to one and consumes its graphic predecessor",
+    "basis": "xterm.js 5.5.0 repeatPrecedingCharacter uses a preceding graphic",
+    "size": [5, 1, 2],
+    "input": "\u001b[bA\u001b[b\u001b[b\u001b[31m\u001b[b",
+    "rows": ["AA···"],
+    "history": [],
+    "cursor": [0, 2, false],
+    "replies": [],
+    "bytewise": true,
+    "rendition": [0, 2, 0]
+  },
+  {
+    "name": "DECSC restores DECOM before interpreting the saved row",
+    "basis": "xterm 412 CursorSave2/CursorRestoreFlags and DEC VT420 DECSC",
+    "size": [4, 5, 2],
+    "input": "\u001b[2;4r\u001b[?6h\u001b[2;3H\u001b7\u001b[?6l\u001b8\u001b[6nZ",
+    "rows": ["····", "····", "··Z·", "····", "····"],
+    "history": [],
+    "cursor": [2, 3, false],
+    "replies": "\u001b[2;3R",
+    "bytewise": true,
+    "modes": 14,
+    "margins": [1, 3]
+  },
+  {
+    "name": "1048 reports the active grid saved cursor before save and after restore",
+    "basis": "xterm 412 misc.c do_dec_rqm and cursor.c saved slot",
+    "size": [4, 1, 2],
+    "input": "\u001b[?1048$p\u001b7\u001b[?47h\u001b[?1048$p\u001b[?1048h\u001b[?1048$p\u001b[?47l\u001b8\u001b[?1048$p",
+    "rows": ["····"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[?1048;2$y\u001b[?1048;2$y\u001b[?1048;1$y\u001b[?1048;1$y",
+    "bytewise": true
+  },
+  {
+    "name": "DECSTR resets selected state while keeping screen, position and tab stops",
+    "basis": "xterm 412 ReallyReset soft branch and CursorSave",
+    "size": [10, 3, 2],
+    "input": "\u001b]2;keep\u0007\u001b[3g\u001b[4G\u001bH\u001b[2;3r\u001b[?6;1;66;2004;5h\u001b[?7;25l\u001b[4h\u001b[31m\u001b(0q\u001b[!p\u001b[6n\tq\u001b[?1048$p\u001b8\u001b[6n",
+    "rows": ["··········", "─··q······", "··········"],
+    "history": [],
+    "cursor": [0, 0, false],
+    "replies": "\u001b[2;2R\u001b[?1048;1$y\u001b[1;1R",
+    "bytewise": true,
+    "modes": 202,
+    "title": "keep",
+    "styles": [[1, 0, 0, 2, 0]]
+  },
+  {
+    "name": "RIS resets both screens and terminal state and preserves queued replies and title",
+    "basis": "xterm 412 ReallyReset full branch, FromAlternate, and Nitty full grid reset",
+    "size": [10, 2, 2],
+    "input": "\u001b]0;keep\u0007A\r\nB\r\nC\u001b[3g\u001b[?1;5;2004h\u001b[?47h\u001b[44mQ\u001b[5n\u001bc\u001b[?1048$p\tZ\u001b[?47h\u001b[?1048$p\u001b[?47l",
+    "rows": ["········Z·", "··········"],
+    "history": [],
+    "cursor": [0, 9, false],
+    "replies": "\u001b[0n\u001b[?1048;1$y\u001b[?1048;2$y",
+    "bytewise": true,
+    "title": "keep",
+    "icon": "keep"
+  },
+  {
+    "name": "Title selectors use independent save stacks",
+    "basis": "Cycle 3.4 and xterm XTWINOPS 22/23",
+    "size": [2, 1, 0],
+    "input": "\u001b]0;base\u0007\u001b[22t\u001b]1;icon two\u0007\u001b]2;window two\u0007\u001b[22;1t\u001b]0;latest\u0007\u001b[23;0t",
+    "rows": ["··"], "history": [], "cursor": [0, 0, false], "replies": [],
+    "title": "base", "icon": "icon two", "bytewise": true
+  },
+  {
+    "name": "A pop restores only the selected stack",
+    "basis": "Cycle 3.4 independent stacks and xterm XTWINOPS 22/23",
+    "size": [2, 1, 0],
+    "input": "\u001b]0;old\u0007\u001b[22;2t\u001b]0;new\u0007\u001b[23;1t\u001b[23;2t",
+    "rows": ["··"], "history": [], "cursor": [0, 0, false], "replies": [],
+    "title": "old", "icon": "new", "bytewise": true
+  },
+  {
+    "name": "Icon stack evicts its oldest save after four entries",
+    "basis": "Cycle 3.4 bounded circular stack with no effect on empty pop",
+    "size": [2, 1, 0],
+    "input": "\u001b]0;a\u0007\u001b[22;1t\u001b]0;b\u0007\u001b[22;1t\u001b]0;c\u0007\u001b[22;1t\u001b]0;d\u0007\u001b[22;1t\u001b]0;e\u0007\u001b[22;1t\u001b[23;1t\u001b[23;1t\u001b[23;1t\u001b[23;1t\u001b[23;1t",
+    "rows": ["··"], "history": [], "cursor": [0, 0, false], "replies": [],
+    "title": "e", "icon": "b", "bytewise": true
+  },
+  {
+    "name": "Indexed, private and subparameter title operations are ignored",
+    "basis": "Cycle 3.4 XTWINOPS dispatch scope",
+    "size": [2, 1, 0],
+    "input": "\u001b]0;old\u0007\u001b[22;0;1t\u001b[?22;0t\u001b[22;0:0t\u001b[22;3t\u001b]0;new\u0007\u001b[23;0t",
+    "rows": ["··"], "history": [], "cursor": [0, 0, false], "replies": [],
+    "title": "new", "icon": "new", "bytewise": true
+  },
+  {
+    "name": "Title stack restores a maximum input-length title",
+    "basis": "Cycle 3.4 full label restore through the existing OSC byte limit",
+    "size": [2, 1, 0], "hex": "1b 5d 30 3b",
+    "repeat": ["Z", 998],
+    "suffix": "\u0007\u001b[22;0t\u001b]0;short\u0007\u001b[23;0t",
+    "rows": ["··"], "history": [], "cursor": [0, 0, false], "replies": [],
+    "title_repeat": ["Z", 998], "icon_repeat": ["Z", 998],
+    "bytewise": true
+  }
+]

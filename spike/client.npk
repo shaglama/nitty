@@ -1,0 +1,270 @@
+// Throwaway Cycle 2.0 spike. By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:client;
+use "../pin/lib/nbridge.npk".*;
+use "../src/grid.npk".*;
+use "../src/parser.npk".*;
+use "../src/replies.npk".*;
+
+error:BadArguments;
+error:StartFailed;
+error:WireResult;
+error:ReplyDropped;
+error:DeadlineFinding;
+
+func:deadline_ns = int64() never fails { pass 100000000i64; };
+func:max_wait_ns = int64() never fails { pass 25000000i64; };
+func:frame_ns = int64() never fails { pass 16666667i64; };
+func:chunk = int64() never fails { pass 16384i64; };
+func:event_size = int64() never fails { pass 16424i64; };
+
+func:output = NIL(string:text) never fails {
+    Result<int64>:written = write(1i32 =>! fd, text.ptr, text.len);
+    if (written.is_error) { }
+    pass NIL;
+};
+
+func:load_word = int64(wild int8->:p, int64:word) never fails {
+    pass (<-(#ptr_add<int64>(p, word)));
+};
+
+func:put_word = NIL(wild int8->:p, int64:word, int64:value) never fails {
+    <-(#ptr_add<int64>(p, word)) = value;
+    pass NIL;
+};
+
+async func:call = NIL(Bridge->:b, int64:op, int64:size) {
+    Result<int32>:r = await dispatch(b, op, size, raw duration_ns((raw deadline_ns())));
+    if (r.is_error) { fail r.err; }
+    if (r.value != 0i32) { fail WireResult; }
+    pass NIL;
+};
+
+func:marshal_frame = NIL(Grid->:g, wild int8->:wire, int64:parsed) {
+    drop put_word(wire, 0i64, g.width);
+    drop put_word(wire, 1i64, g.height);
+    drop put_word(wire, 2i64, g.row);
+    drop put_word(wire, 3i64, g.column);
+    drop put_word(wire, 4i64, parsed);
+    int64:row = 0i64;
+    int64:at = 5i64;
+    while (row < g.height) decreases g.height - row {
+        int64:col = 0i64;
+        while (col < g.width) decreases g.width - col {
+            Cell:c = relay grid_cell(g, row, col);
+            drop put_word(wire, at, c.attributes =>! int64);
+            drop put_word(wire, at + 1i64, ((c.span => int64) << 8i64) | (c.count => int64));
+            drop put_word(wire, at + 2i64, c.scalars[0i64] => int64);
+            drop put_word(wire, at + 3i64, c.scalars[1i64] => int64);
+            drop put_word(wire, at + 4i64, c.scalars[2i64] => int64);
+            drop put_word(wire, at + 5i64, c.scalars[3i64] => int64);
+            col = col + 1i64;
+            at = at + 6i64;
+        }
+        row = row + 1i64;
+    }
+    pass NIL;
+};
+
+async func:measure = NIL(Bridge->:b, wild int8->:wire, int64:mode) {
+    Grid:primary = relay grid_new_capped(80i64, 24i64, 256i64, 1048576i64);
+    Grid:alternate = raw grid_new_alternate(@primary);
+    Parser:parser = raw parser_new();
+    ReplyQueue:replies = relay reply_queue_new(64i64);
+    wild int8->:events = alloc((raw event_size()));
+    defer { dalloc(events); }
+    int64:parsed = 0i64;
+    int64:present_after = 0i64;
+    bool:dirty = false;
+    int64:lifecycle = 0i64;
+    while (true) unbounded {
+        int64:wait = (raw max_wait_ns());
+        if (dirty) {
+            int64:remaining = present_after - (mono_now());
+            if (remaining < wait) { wait = remaining; }
+            if (wait < 0i64) { wait = 0i64; }
+        }
+        drop put_word(wire, 0i64, wait);
+        Result<NIL>:polled = await call(b, 2i64, 8i64);
+        if (polled.is_error) { fail polled.err; }
+        // Snapshot the fixed response before examining lengths or reusing bulk.
+        wild int8->:copied = mcpy(events, #ptr_add<int8>(wire, 8i64), (raw event_size()));
+        int64:count = raw load_word(events, 0i64);
+        int64:keys = raw load_word(events, 1i64);
+        int64:flags = raw load_word(events, 2i64);
+        if (count < 0i64 || count > (raw chunk()) || keys < 0i64 || keys > 16i64 ||
+            flags < 0i64 || flags > 15i64) { fail WireResult; }
+        lifecycle = lifecycle | flags;
+        if ((flags & 8i64) != 0i64) {
+            if (dirty || count != 0i64 || keys != 0i64) { fail WireResult; }
+            int64:expected = 9i64;
+            if (mode == 0i64 || mode == 4i64) { expected = 15i64; }
+            if (lifecycle != expected) { fail WireResult; }
+            pass NIL;
+        }
+        if ((flags & 1i64) != 0i64) {
+            relay grid_resize_pair(@primary, @alternate, 80i64, 25i64);
+            drop put_word(wire, 0i64, 25i64);
+            Result<NIL>:resized = await call(b, 3i64, 8i64);
+            if (resized.is_error) { fail resized.err; }
+            dirty = true;
+        }
+        if (count > 0i64) {
+            string:bytes = string_from_bytes(#ptr_add<uint8>(events, 24i64), count);
+            drop feed(@parser, @primary, @alternate, @replies, bytes);
+            parsed = parsed + count;
+            dirty = true;
+            int64:pending = replies.count;
+            int64:i = 0i64;
+            while (i < pending) decreases pending - i {
+                int64:byte = raw reply_read(@replies);
+                <-(#ptr_add<uint8>(wire, 8i64 + i)) = byte =>! uint8;
+                i = i + 1i64;
+            }
+            if (replies.dropped != 0u64) { fail ReplyDropped; }
+            if (pending > 0i64) {
+                drop put_word(wire, 0i64, pending);
+                Result<NIL>:sent = await call(b, 4i64, 8i64 + pending);
+                if (sent.is_error) { fail sent.err; }
+            }
+        }
+        if (keys > 0i64) {
+            drop put_word(wire, 0i64, keys);
+            wild int8->:copied = mcpy(#ptr_add<int8>(wire, 8i64), #ptr_add<int8>(events, 24i64 + (raw chunk())), keys);
+            Result<NIL>:sent = await call(b, 4i64, 8i64 + keys);
+            if (sent.is_error) { fail sent.err; }
+        }
+        if (dirty && (mono_now()) >= present_after) {
+            if (parser.alternate_active) {
+                relay marshal_frame(@alternate, wire, parsed);
+            } else {
+                relay marshal_frame(@primary, wire, parsed);
+            }
+            Result<NIL>:shown = await call(b, 5i64, 96040i64);
+            if (shown.is_error) { fail shown.err; }
+            int64:accepted = raw load_word(wire, 12005i64);
+            int64:local_now = mono_now();
+            if (accepted < present_after || accepted > local_now) { fail WireResult; }
+            present_after = accepted + (raw frame_ns());
+            dirty = false;
+        }
+    }
+    pass NIL;
+};
+
+async func:miss_deadline = NIL(Bridge->:b) {
+    int64:began = mono_now();
+    Result<int32>:first = await dispatch(b, 7i64, 0i64, raw duration_ns((raw deadline_ns())));
+    if ((mono_now()) - began < (raw deadline_ns())) { fail DeadlineFinding; }
+    if (!first.is_error) { fail DeadlineFinding; }
+    if (first.is_error) { if (first.err != EDriverDeadline) { fail first.err; } }
+    Result<int32>:second = await dispatch(b, 8i64, 0i64, raw duration_ns((raw deadline_ns())));
+    if (!second.is_error) { fail DeadlineFinding; }
+    if (second.is_error) { if (second.err != EBridgePoisoned) { fail second.err; } }
+
+    // Linux x86-64 siginfo: si_code at byte 8, si_status at byte 24.
+    // Retain the status for Bridge teardown by passing WNOWAIT.
+    wild int8->:info = calloc(1i64, 128i64);
+    defer { dalloc(info); }
+    int64:pfd = (b.pidfd.value) => int64;
+    Result<int64>:status = sys(raw SYS_WAITID(), raw P_PIDFD(), pfd, info,
+                              (raw WEXITED()) | (raw WNOWAIT()), 0i64);
+    if (status.is_error) { fail DeadlineFinding; }
+    int32:code = <-(#ptr_add<int32>(info, 2i64));
+    int32:signal = <-(#ptr_add<int32>(info, 6i64));
+    if (code != 2i32 || signal != 9i32) { fail DeadlineFinding; }
+    drop output("held dispatch: EDriverDeadline; waitid CLD_KILLED/SIGKILL; next call EBridgePoisoned\n");
+    pass NIL;
+};
+
+async func:run = NIL(Bridge->:b, int64:mode) {
+    wild int8->:wire = #ptr_add<int8>(b.shm.base, 288i64);
+    drop put_word(wire, 0i64, mode);
+    Result<NIL>:configured = await call(b, 1i64, 8i64);
+    if (configured.is_error) { fail configured.err; }
+    if (mode == 5i64) {
+        Result<NIL>:tested = await miss_deadline(b);
+        if (tested.is_error) { fail tested.err; }
+        pass NIL;
+    }
+
+    Result<NIL>:measured = await measure(b, wire, mode);
+    if (measured.is_error) { fail measured.err; }
+    Result<NIL>:reported = await call(b, 6i64, 0i64);
+    if (reported.is_error) { fail reported.err; }
+    // The next call drains the stderr diagnostics written before STATS completed.
+    Result<NIL>:flushed = await call(b, 8i64, 0i64);
+    if (flushed.is_error) { fail flushed.err; }
+    pass NIL;
+};
+
+async func:main = int32(cstring[]:argv) {
+    if (argv.len != 3i64 || argv[2i64].len != 1i64) { exit 10i32; }
+    int64:mode = (argv[2i64].ptr[0i64] => int64) - 48i64;
+    if (mode < 0i64 || mode > 5i64) { exit 10i32; }
+    string:name = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
+    Path:path = path_parse(name) ?! BadArguments;
+    Result<Bridge>:started = await spawn_driver(path, 131072i64, 1i64, 0i64, raw duration_ns(500000000i64));
+    Bridge:b = move(started) ?! StartFailed;
+    defer { drop bridge_reap(@b); }
+    Result<NIL>:outcome = await run(@b, mode);
+    Result<string>:tail = bridge_stderr_tail(@b);
+    if (!tail.is_error) { drop output(tail.value); }
+    Result<NIL>:closed = await bridge_close(@b, raw duration_ns(100000000i64));
+    if (closed.is_error) { exit 19i32; }
+    if (outcome.is_error) { exit (raw status_code(outcome.err)); }
+    exit 0i32;
+};
+
+func:status_code = int32(Error:e) never fails {
+    pick (e) {
+        (BadArguments) { pass 10i32; },
+        (StartFailed) { pass 11i32; },
+        (DeadlineFinding) { pass 13i32; },
+        (ReplyDropped) { pass 14i32; },
+        (WireResult) { pass 15i32; },
+        (EDriverDeadline) { pass 16i32; },
+        (EDriverFault) { pass 17i32; },
+        (EDriverProtocol) { pass 18i32; },
+        (*) { pass 99i32; }
+    }
+    pass 99i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadArguments) { exit 10i32; },
+        (StartFailed) { exit 11i32; },
+        (DeadlineFinding) { exit 13i32; },
+        (ReplyDropped) { exit 14i32; },
+        (WireResult) { exit 15i32; },
+        (EDriverDeadline) { exit 16i32; },
+        (EDriverFault) { exit 17i32; },
+        (EDriverProtocol) { exit 18i32; },
+        (EShmCreate) { exit 30i32; },
+        (EShmSeal) { exit 31i32; },
+        (EShmMap) { exit 32i32; },
+        (EDriverSpawn) { exit 33i32; },
+        (DeadlineExceeded) { exit 34i32; },
+        (BadCellIndex) { exit 35i32; },
+        (BadGeometry) { exit 36i32; },
+        (Unreachable) { exit 37i32; },
+        (EBridgePoisoned) { exit 38i32; },
+        (BadPath) { exit 39i32; },
+        (BadReplyCapacity) { exit 40i32; },
+        (ERingFull) { exit 41i32; },
+        (HeapOom) { exit 42i32; },
+        (HeapBadRequest) { exit 43i32; },
+        (WildLeak) { exit 44i32; },
+        (StackExhausted) { exit 45i32; },
+        (MachineFault) { exit 46i32; },
+        (DivByZero) { exit 47i32; },
+        (DivOverflow) { exit 48i32; },
+        (IntOverflow) { exit 49i32; },
+        (OutOfBounds) { exit 50i32; },
+        (ShiftRange) { exit 51i32; },
+        (LimitViolated) { exit 52i32; },
+        (DecreasesViolated) { exit 53i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

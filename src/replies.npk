@@ -1,0 +1,133 @@
+// By Sol (OpenAI), task by Muse Wonder (Meta).
+mod:replies;
+
+error:BadReplyCapacity;
+
+pub fixed int64:default_reply_capacity = 128i64;
+
+pub struct:ReplyQueue = {
+    hidden List<uint8>:bytes;
+    hidden int64:head;
+    sealed int64:count;
+    sealed uint64:dropped;
+};
+
+pub func:reply_queue_new = ReplyQueue(int64:capacity) {
+    if (capacity <= 0i64) { fail BadReplyCapacity; }
+    List<uint8>:bytes = raw list_init::<uint8>(capacity);
+    int64:i = 0i64;
+    while (i < capacity) decreases capacity - i {
+        drop list_push(@bytes, 0u8);
+        i = i + 1i64;
+    }
+    pass ReplyQueue{ bytes: move(bytes), head: 0i64, count: 0i64, dropped: 0u64 };
+};
+
+pub func:reply_queue_valid = bool(ReplyQueue->:q, int64:capacity) never fails {
+    pass (capacity > 0i64 && q.bytes.count == capacity && q.head >= 0i64 && q.head < capacity
+          && q.count >= 0i64 && q.count <= capacity);
+};
+
+// Read one byte in FIFO order, or -1 if empty. A consumer may stop
+// mid-reply and resume without shifting the pending suffix.
+pub func:reply_read = int64(ReplyQueue->:q) never fails {
+    if (q.count == 0i64) { pass -1i64; }
+    uint8:value = q.bytes[q.head];
+    q.head = (q.head + 1i64) % q.bytes.count;
+    q.count = q.count - 1i64;
+    pass (value => int64);
+};
+
+// The longest CSI uses 22 bytes. An OSC colour reply with ST uses 25.
+// Assembly uses only the stack.
+struct:Reply = {
+    uint8[25]:bytes;
+    int64:length;
+};
+
+func:enqueue = NIL(ReplyQueue->:q, Reply->:reply) never fails {
+    int64:capacity = q.bytes.count;
+    if (reply.length > capacity - q.count) {
+        if (q.dropped < ~0u64) { q.dropped = q.dropped + 1u64; }
+        pass NIL;
+    }
+    // Compute (head + count) mod capacity without overflowing the sum.
+    int64:until_wrap = capacity - q.head;
+    int64:tail = q.count - until_wrap;
+    if (tail < 0i64) { tail = q.head + q.count; }
+    int64:i = 0i64;
+    while (i < reply.length) decreases reply.length - i {
+        q.bytes[tail] = reply.bytes[i];
+        tail = (tail + 1i64) % capacity;
+        i = i + 1i64;
+    }
+    q.count = q.count + reply.length;
+    pass NIL;
+};
+
+func:append_byte = NIL(Reply->:reply, uint8:value) never fails {
+    reply.bytes[reply.length] = value;
+    reply.length = reply.length + 1i64;
+    pass NIL;
+};
+
+func:append_number = NIL(Reply->:reply, int64:value) never fails {
+    int64:scale = 10000i64;
+    while (scale > 1i64 && value < scale) decreases scale {
+        scale = scale / 10i64;
+    }
+    while (scale > 0i64) decreases scale {
+        uint8:digit = (((value / scale) % 10i64) + 48i64) =>! uint8;
+        drop append_byte(reply, digit);
+        scale = scale / 10i64;
+    }
+    pass NIL;
+};
+
+// Parameters are bounded by CSI parsing (65535) or grid geometry (512).
+// A negative parameter marks the end of the list.
+pub func:reply_csi = NIL(ReplyQueue->:q, bool:private, int64[3]:params,
+                         bool:dollar, uint8:final) never fails {
+    Reply:reply = Reply{ bytes: [27u8, 91u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+                                 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+                                 0u8, 0u8, 0u8],
+                         length: 2i64 };
+    if (private) { drop append_byte(@reply, 63u8); }
+    int64:i = 0i64;
+    while (i < 3i64 && params[i] >= 0i64) decreases 3i64 - i {
+        if (i > 0i64) { drop append_byte(@reply, 59u8); }
+        drop append_number(@reply, params[i]);
+        i = i + 1i64;
+    }
+    if (dollar) { drop append_byte(@reply, 36u8); }
+    drop append_byte(@reply, final);
+    drop enqueue(q, @reply);
+    pass NIL;
+};
+
+pub func:reply_default_color = NIL(ReplyQueue->:q, int64:slot, uint32:rgb, bool:bell) never fails {
+    // ESC ] 10 ; rgb:0000/0000/0000 ST, with slot 1 selecting OSC 11.
+    Reply:reply = Reply{ bytes: [27u8, 93u8, 49u8, 48u8, 59u8, 114u8, 103u8, 98u8, 58u8,
+                                 0u8, 0u8, 0u8, 0u8, 47u8, 0u8, 0u8, 0u8, 0u8, 47u8,
+                                 0u8, 0u8, 0u8, 0u8, 27u8, 92u8], length: 25i64 };
+    reply.bytes[3i64] = (48i64 + slot) =>! uint8;
+    string:digits = "0123456789abcdef";
+    int64:i = 0i64;
+    while (i < 3i64) decreases 3i64 - i {
+        uint32:scale = (65536u32 >> ((8i64 * i) =>! uint32));
+        int64:high = (((rgb / scale) / 16u32) % 16u32) => int64;
+        int64:low = ((rgb / scale) % 16u32) => int64;
+        int64:at = 9i64 + 5i64 * i;
+        reply.bytes[at] = digits.ptr[high];
+        reply.bytes[at + 1i64] = digits.ptr[low];
+        reply.bytes[at + 2i64] = digits.ptr[high];
+        reply.bytes[at + 3i64] = digits.ptr[low];
+        i = i + 1i64;
+    }
+    if (bell) {
+        reply.bytes[23i64] = 7u8;
+        reply.length = 24i64;
+    }
+    drop enqueue(q, @reply);
+    pass NIL;
+};
