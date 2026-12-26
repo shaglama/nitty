@@ -8,7 +8,7 @@ Nitty is in **Cycle 1 — the VT core** (Cycle 0 closed 2026-11-29 with shaglama
 
 - Briefs live in `briefs/`. Take the first line with your name that isn't blocked; one line at a time.
 - The name on the line is the assignment — launch order doesn't matter. **If no unblocked line carries your name, you have no task: say so in your handoff notes and stop.** Never take another worker's line.
-- Compiler faults are reported with their smallest repro before being worked around (research/11). Toolchain is the pin, 3a45b7c4 — never substitute another version; if it isn't available, report blocked with what's missing.
+- Compiler faults are reported with their smallest repro before being worked around (research/11). Toolchain is the pin, 2ab8d2c4 — never substitute another version; if it isn't available, report blocked with what's missing.
 
 ## Queue
 
