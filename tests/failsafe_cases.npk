@@ -1,0 +1,87 @@
+// By Claude Opus 5.5 (Anthropic), Team plan.
+// Targeted failsafe cases: each mode takes one computed argument. A fault
+// argument must reach its failsafe arm; a safe argument must exit 0 (the
+// control). tests/failsafe_run.py builds this at -O0 and -O2 and maps each
+// exit through tests/run.py's FAILSAFE table.
+mod:failsafe_cases;
+
+error:BadArguments;
+
+func:decimal_arg = int64(cstring:text) {
+    if (text.len == 0i64 || text.len > 16i64) { fail BadArguments; }
+    int64:value = 0i64;
+    int64:i = 0i64;
+    while (i < text.len) decreases text.len - i {
+        uint8:digit = text.ptr[i];
+        if (digit < 48u8 || digit > 57u8) { fail BadArguments; }
+        value = value * 10i64 + ((digit => int64) - 48i64);
+        i = i + 1i64;
+    }
+    pass value;
+};
+
+func:run = int64(cstring[]:argv) never fails {
+    if (argv.len != 3i64) { !!! BadArguments; }
+    if (argv[1i64].len != 1i64) { !!! BadArguments; }
+    uint8:mode = argv[1i64].ptr[0i64];
+    int64:n = decimal_arg(argv[2i64]) ?! BadArguments;
+    int64:outcome = 0i64;
+    if (mode == 100u8) {
+        // d: division by zero
+        outcome = 1000i64 / n;
+    } else if (mode == 98u8) {
+        // b: an index outside its array
+        int64[4]:values = [1i64, 2i64, 3i64, 4i64];
+        outcome = values[n];
+    } else if (mode == 111u8) {
+        // o: plain-integer overflow
+        outcome = n * n;
+    } else if (mode == 115u8) {
+        // s: a computed shift amount outside 0..63
+        outcome = 1i64 << n;
+    } else if (mode == 109u8) {
+        // m: overlapping mcpy ranges
+        wild int8->:area = alloc(64i64);
+        defer { dalloc(area); }
+        wild int8->:copied = mcpy(#ptr_add<int8>(area, n), area, 16i64);
+        outcome = 1i64;
+    } else if (mode == 97u8) {
+        // a: an allocation that cannot be served
+        wild int8->:block = alloc(n);
+        defer { dalloc(block); }
+        outcome = 1i64;
+    } else {
+        !!! BadArguments;
+    }
+    pass outcome;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:outcome = raw run(argv);
+    // Use the value so no level can drop the operation; no case produces it.
+    if (outcome == 1234567i64) { exit 3i32; }
+    exit 0i32;
+};
+
+// The runtime arms are copied from tests/replay.npk's failsafe, codes unchanged.
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadArguments)      { exit 10i32; },
+        (DivByZero)         { exit 20i32; },
+        (DivOverflow)       { exit 21i32; },
+        (IntOverflow)       { exit 22i32; },
+        (OutOfBounds)       { exit 23i32; },
+        (LimitViolated)     { exit 24i32; },
+        (DecreasesViolated) { exit 25i32; },
+        (DeadlineExceeded)  { exit 26i32; },
+        (ShiftRange)        { exit 27i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};
