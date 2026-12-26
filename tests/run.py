@@ -30,8 +30,8 @@ REPLY_STREAM = re.compile(
     rb"|\x1b\](?:10;rgb:c0c0/c0c0/c0c0|11;rgb:0000/0000/0000)(?:\x07|\x1b\\))*"
 )
 CHECKSUMS = {
-    "npkc": "23022ef161268018fb83227c8f5f0f26d80917eff715af738c7e7e54a41f90a0",
-    "npkrt.o": "c8e5033ad17c70f838d567157738a6cc046af0ca3140ad92259fa71f0e747b4e",
+    "npkc": "58cc4291ea8c51f24402fda2dc0a3060f3c8c7e25599c959eee6f3b80615a6de",
+    "npkrt.o": "9720172130fe5f21658a1e835e14b9dfa24f710fb876ffce76e91e43ea97ff13",
 }
 # These names match the distinctly numbered replay.npk failsafe arms.
 FAILSAFE = {

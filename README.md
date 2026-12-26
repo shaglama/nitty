@@ -28,7 +28,7 @@ The plan is [PLAN.md](PLAN.md). Every decision, with its reason, is in [DECISION
 
 ## Building and testing
 
-nitty is pinned to the Nitpick compiler at commit `3a45b7c4`. The tests check the compiler's and the runtime's hashes, so build that commit of the compiler and stage its `npkc`, `npkrt.o`, `lib/` and `sdk/` in a `pin/` folder at the top of this repository (`pin/` is ignored by git). The tests also need LLVM 20.1.8 (`opt`, `llc`, `ld.lld`) and Python 3. The native driver needs X11, Cairo and Pango, and its gates run under Xvfb.
+nitty is pinned to the Nitpick compiler at commit `2ab8d2c4`. The tests check the compiler's and the runtime's hashes, so build that commit of the compiler and stage its `npkc`, `npkrt.o`, `lib/` and `sdk/` in a `pin/` folder at the top of this repository (`pin/` is ignored by git). The tests also need LLVM 20.1.8 (`opt`, `llc`, `ld.lld`) and Python 3. The native driver needs X11, Cairo and Pango, and its gates run under Xvfb.
 
 The main suites:
 

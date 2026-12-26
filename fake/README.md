@@ -12,7 +12,7 @@ python3 -B nitty/tests/run.py
 ```
 
 The fake build needs `nitty/pin/sdk/npkdrv.h`. If the staged bundle
-predates the SDK addition, use the [header from pin 3a45b7c4](https://raw.githubusercontent.com/alternative-intelligence-cp/nitpick/3a45b7c46e8a29b965ba971efa9834017187b884/sdk/npkdrv.h).
+predates the SDK addition, use the [header from pin 2ab8d2c4](https://raw.githubusercontent.com/alternative-intelligence-cp/nitpick/2ab8d2c4b258d516400371dc8211d513b915d3cf/sdk/npkdrv.h).
 The runner checks SHA-256 for the header, compiler and runtime and
 checks the LLVM tool versions. It builds the C fake at `-O2` and the
 Nitpick session at both `-O0` and `-O2`. All build products and
